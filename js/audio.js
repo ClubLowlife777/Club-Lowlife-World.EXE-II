@@ -7,6 +7,7 @@
 const AudioEngine = {
   ctx: null,
   isBgmPlaying: false,
+  _pausedByDaw: false,
   bgmMasterGain: null,
   sfxMasterGain: null,
   analyser: null,
@@ -181,6 +182,34 @@ const AudioEngine = {
       isVip,
       onBeat
     };
+  },
+
+  pauseForDaw() {
+    if (this.isBgmPlaying) {
+      this._pausedByDaw = true;
+      this.isBgmPlaying = false;
+      const icon = document.getElementById('bgmPlayIcon');
+      if (icon) icon.innerHTML = '<path d="M8 5v14l11-7z"/>';
+      if (this.bgmTimer) {
+        clearInterval(this.bgmTimer);
+        this.bgmTimer = null;
+      }
+      if (this.bgmAudioEl) {
+        this.bgmAudioEl.pause();
+      }
+    }
+  },
+
+  resumeAfterDaw() {
+    if (this._pausedByDaw) {
+      this._pausedByDaw = false;
+      if (!this.isBgmPlaying && this.ctx) {
+        this.isBgmPlaying = true;
+        const icon = document.getElementById('bgmPlayIcon');
+        if (icon) icon.innerHTML = '<path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/>';
+        this.startBgmLoop();
+      }
+    }
   },
 
   async toggleBgm() {

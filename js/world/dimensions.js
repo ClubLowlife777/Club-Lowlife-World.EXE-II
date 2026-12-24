@@ -59,6 +59,16 @@ const Dimensions = {
       } 
     },
     { 
+      id: 'studio_daw', 
+      x: 1105, y: 120, width: 165, height: 95, 
+      label: 'LOWLIFE STUDIO // MOBILE BEAT DAW', 
+      action: () => { 
+        if (window.LowlifeDaw && typeof LowlifeDaw.open === 'function') {
+          LowlifeDaw.open();
+        }
+      } 
+    },
+    { 
       id: 'portal_retrocade', 
       x: 2200, y: 900, width: 80, height: 80, 
       label: 'WARP: RETROCADE NIRVANA', 

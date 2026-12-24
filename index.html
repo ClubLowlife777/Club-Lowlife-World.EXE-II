@@ -14,6 +14,7 @@
   <link rel="stylesheet" href="css/_crt.css">
   <link rel="stylesheet" href="css/_hud.css">
   <link rel="stylesheet" href="css/_modals.css">
+  <link rel="stylesheet" href="css/_daw.css">
   <link rel="stylesheet" href="css/styles.css">
 
   <style>
@@ -164,6 +165,9 @@
         </button>
         <button id="openGearBtn" onclick="openGearModal()" class="px-1.5 py-0.5 bg-purple-950/90 border border-purple-400/60 rounded text-[10px] sm:text-xs text-purple-200 font-cyber font-bold active:scale-95 transition" title="Equip Power-Ups & Studio Gear Relics">
           🎛️ GEAR
+        </button>
+        <button id="openDawBtn" onclick="if(window.LowlifeDaw) LowlifeDaw.open();" class="px-1.5 py-0.5 bg-lime-950/90 border border-lime-400/70 rounded text-[10px] sm:text-xs text-lime-300 font-cyber font-bold active:scale-95 transition" title="Open Lowlife Studio Mobile Beat DAW">
+          🎹 DAW
         </button>
         <button id="crtToggleBtn" onclick="if(window.State && typeof State.toggleCrt === 'function') State.toggleCrt();" class="hidden md:inline-block px-1.5 py-0.5 bg-[#0e1117] border border-[#00f0ff]/60 rounded text-xs text-[#00f0ff] font-mono active:scale-95 transition" title="Toggle CRT Filter">
           CRT: ON
@@ -368,6 +372,9 @@
             <button onclick="if(window.AudioEngine) AudioEngine.toggleStudioEffect('clubDoorFilter'); renderStudioMixerUI();" class="p-1.5 rounded border border-neutral-700 bg-neutral-900 text-[9px] font-cyber text-pink-300 active:scale-95 transition">🚪 HALLWAY LPF</button>
             <button onclick="if(window.AudioEngine) AudioEngine.toggleStudioEffect('spatialAuto'); renderStudioMixerUI();" class="p-1.5 rounded border border-neutral-700 bg-neutral-900 text-[9px] font-cyber text-emerald-300 active:scale-95 transition">🎧 SPATIAL CLUB</button>
           </div>
+          <button onclick="if(window.LowlifeDaw) LowlifeDaw.open();" class="mt-2 w-full py-1.5 rounded bg-gradient-to-r from-lime-400 to-[#00f0ff] text-black font-cyber font-bold text-[10px] shadow-[0_0_12px_rgba(163,230,53,0.35)] active:scale-95 transition">
+            🎹 OPEN LOWLIFE STUDIO BEAT DAW (MAKE &amp; EXPORT .WAV)
+          </button>
         </div>
 
         <!-- Releases & In-World Track Switcher -->
@@ -621,6 +628,10 @@
                 <span class="text-[9px] text-pink-300 font-bold">FOLLOW ↗</span>
               </a>
             </div>
+            <button onclick="if(window.LowlifeDaw) LowlifeDaw.open();" class="mt-2 w-full p-2 rounded bg-lime-950/60 border border-lime-400/60 hover:bg-lime-900/50 flex items-center justify-between gap-2 active:scale-95 transition">
+              <span class="font-cyber font-bold text-lime-300 text-[10px] sm:text-[11px]">🎹 LOWLIFE STUDIO — MOBILE BEAT DAW</span>
+              <span class="px-2 py-0.5 rounded bg-lime-400 text-black font-cyber font-bold text-[9px] shrink-0">OPEN STUDIO</span>
+            </button>
           </div>
 
           <!-- Supporter Streaming Quests List -->
@@ -651,6 +662,7 @@
               <ul class="text-[10px] text-neutral-300 space-y-1 list-disc pl-4">
                 <li><b class="text-white">3 Playable Retro Cabinets:</b> Play <i>Lowlife Galaga</i>, <i>Pac-Lowlife</i>, and <i>Super Lowlife Bros</i> to convert arcade scores into XP and Sound Tokens 🪙.</li>
                 <li><b class="text-white">Mastering Suite:</b> Audition tracks, toggle live 808 Sub-Boost & DSP filters, and complete Streaming Quests.</li>
+                <li><b class="text-white">Lowlife Studio DAW:</b> Cook beats on mobile with 12 stock sounds, scale-locked piano roll, MPC pads, song arranger &amp; real <code>.WAV</code> export.</li>
                 <li><b class="text-white">Black Truck Merch:</b> Unlock the <code class="text-[#00f0ff] font-bold">LOWLIFEWORLD15</code> 15% promo code and browse 120 outfits.</li>
               </ul>
             </div>
@@ -771,6 +783,16 @@
     </div>
   </div>
 
+  <!-- LOWLIFE STUDIO MOBILE DAW MODAL -->
+  <div id="dawModal" class="hidden fixed inset-0 z-50 bg-black/95 backdrop-blur-md flex items-center justify-center">
+    <div class="daw-shell rounded-xl p-2 sm:p-3 flex flex-col gap-2 overflow-hidden">
+      <div id="dawTransportBar" class="shrink-0 bg-black/80 border border-neutral-800 rounded-lg p-2"></div>
+      <div id="dawTabBar" class="shrink-0 flex items-center gap-1"></div>
+      <div id="dawWorkspace" class="flex-1 min-h-0 overflow-hidden"></div>
+      <input type="file" id="dawSampleFileInput" accept="audio/*" class="hidden">
+    </div>
+  </div>
+
   <!-- CORE SCRIPTS SEQUENTIAL LOADER -->
   <script src="js/state.js"></script>
   <script src="js/audio.js"></script>
@@ -782,6 +804,8 @@
   <script src="js/arcade/gridRunner.js"></script>
   <script src="js/arcade/lowlifeLeap.js"></script>
   <script src="js/arcade/casino.js"></script>
+  <script src="js/studio/dawEngine.js"></script>
+  <script src="js/studio/lowlifeDaw.js"></script>
   <script src="js/main.js"></script>
 
   <script>

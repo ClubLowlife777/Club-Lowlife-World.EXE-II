@@ -26,6 +26,11 @@ const Input = {
       if (modalOpen && !inMiniGame) {
         if (e.code === 'Escape' || (e.key || '').toLowerCase() === 'escape') {
           State.closeModals();
+          return;
+        }
+        if (window.LowlifeDaw && LowlifeDaw.isOpen && (e.code === 'Space' || e.key === ' ') && !e.repeat) {
+          e.preventDefault();
+          LowlifeDaw.togglePlay();
         }
         return;
       }

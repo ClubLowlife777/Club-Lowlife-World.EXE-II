@@ -1069,6 +1069,9 @@ const State = {
     if (typeof CasinoGame !== 'undefined' && typeof CasinoGame.stop === 'function') {
       CasinoGame.stop();
     }
+    if (window.LowlifeDaw && typeof LowlifeDaw.onModalClosed === 'function') {
+      LowlifeDaw.onModalClosed();
+    }
     if (typeof Input !== 'undefined' && typeof Input.resetKeys === 'function') {
       Input.resetKeys();
     }

@@ -1,0 +1,362 @@
+/* ==========================================================================
+   CLUB LOWLIFE // LOWLIFE STUDIO MOBILE DAW STYLESHEET
+   File: css/_daw.css
+   Theme: Dark Neon Cyberpunk x FL / Lemon Studio Pattern Workflow
+   ========================================================================== */
+
+#dawModal {
+  padding-top: max(6px, env(safe-area-inset-top, 0px));
+  padding-bottom: max(6px, env(safe-area-inset-bottom, 0px));
+  padding-left: max(6px, env(safe-area-inset-left, 0px));
+  padding-right: max(6px, env(safe-area-inset-right, 0px));
+  touch-action: manipulation;
+}
+
+.daw-shell {
+  width: 100%;
+  max-width: 1080px;
+  height: 100%;
+  max-height: 100dvh;
+  background: linear-gradient(180deg, #0b0e15 0%, #07090e 100%);
+  border: 1.5px solid rgba(163, 230, 53, 0.55);
+  box-shadow: 0 0 36px rgba(163, 230, 53, 0.14), inset 0 0 0 1px rgba(0, 240, 255, 0.12);
+}
+
+/* Override global touch-action:none from html,body so scrolling works on mobile */
+.daw-scroll {
+  touch-action: pan-x pan-y !important;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.daw-scroll-y {
+  touch-action: pan-y !important;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.daw-touch-pad {
+  touch-action: none !important;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Step Sequencer Grid: 8x2 on mobile phones (big thumb targets), 16x1 on sm+ */
+.daw-step-grid {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 3px;
+}
+
+@media (min-width: 640px) {
+  .daw-step-grid {
+    grid-template-columns: repeat(16, minmax(0, 1fr));
+    gap: 3px;
+  }
+}
+
+.daw-step-btn {
+  position: relative;
+  height: 30px;
+  min-width: 0;
+  border-radius: 5px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  transition: transform 0.06s ease, background-color 0.08s ease, box-shadow 0.08s ease;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+  cursor: pointer;
+}
+
+@media (min-width: 640px) {
+  .daw-step-btn {
+    height: 32px;
+  }
+}
+
+/* FL / Lemon Studio 4-beat alternating group tinting */
+.daw-step-btn.beat-a {
+  background: #171d29;
+}
+
+.daw-step-btn.beat-b {
+  background: #212938;
+}
+
+.daw-step-btn.step-on {
+  border-color: rgba(255, 255, 255, 0.65);
+  box-shadow: 0 0 10px var(--step-color, #a3e635), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  background: linear-gradient(180deg, var(--step-color, #a3e635) 0%, color-mix(in srgb, var(--step-color, #a3e635) 75%, #000) 100%);
+}
+
+.daw-step-btn.playhead {
+  box-shadow: 0 0 0 2px #a3e635 !important;
+  z-index: 2;
+}
+
+.daw-step-btn.step-on.playhead {
+  box-shadow: 0 0 0 2px #ffffff, 0 0 14px #a3e635 !important;
+  transform: scale(1.04);
+}
+
+.daw-step-btn:active {
+  transform: scale(0.94);
+}
+
+.daw-step-num {
+  position: absolute;
+  bottom: 1px;
+  right: 3px;
+  font-size: 7px;
+  line-height: 1;
+  color: rgba(203, 213, 225, 0.35);
+  pointer-events: none;
+}
+
+.daw-step-btn.step-on .daw-step-num {
+  color: rgba(0, 0, 0, 0.65);
+  font-weight: 700;
+}
+
+/* Piano Roll Matrix */
+.daw-piano-grid {
+  display: grid;
+  grid-template-columns: 44px repeat(16, minmax(22px, 1fr));
+  min-width: 400px;
+}
+
+.daw-piano-key {
+  height: 30px;
+  position: sticky;
+  left: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding-right: 5px;
+  font-size: 9px;
+  font-family: "Share Tech Mono", monospace;
+  font-weight: 700;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.9);
+  border-right: 1px solid rgba(148, 163, 184, 0.45);
+  touch-action: manipulation;
+  cursor: pointer;
+}
+
+.daw-piano-key.is-white {
+  background: #e2e8f0;
+  color: #0f172a;
+}
+
+.daw-piano-key.is-black {
+  background: #1e293b;
+  color: #cbd5e1;
+}
+
+.daw-piano-key.is-root {
+  background: linear-gradient(90deg, #a3e635 0%, #bef264 100%);
+  color: #090d16;
+}
+
+.daw-piano-key:active {
+  background: #00f0ff !important;
+  color: #000000 !important;
+}
+
+.daw-piano-cell {
+  position: relative;
+  height: 30px;
+  border-right: 1px solid rgba(71, 85, 105, 0.25);
+  border-bottom: 1px solid rgba(71, 85, 105, 0.22);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.daw-piano-cell.beat-line {
+  border-left: 1px solid rgba(148, 163, 184, 0.45);
+}
+
+.daw-piano-cell.beat-a {
+  background: #0f141e;
+}
+
+.daw-piano-cell.beat-b {
+  background: #151c29;
+}
+
+.daw-piano-cell.is-root-row {
+  background: rgba(163, 230, 53, 0.08);
+}
+
+.daw-piano-cell.playhead {
+  background: rgba(163, 230, 53, 0.16) !important;
+  box-shadow: inset 1px 0 0 rgba(163, 230, 53, 0.65), inset -1px 0 0 rgba(163, 230, 53, 0.65);
+}
+
+.daw-note-bar {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 1px;
+  border-radius: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  box-shadow: 0 0 8px var(--note-color, #00f0ff);
+  pointer-events: none;
+  z-index: 3;
+}
+
+/* Song Arranger / Playlist Grid */
+.daw-song-grid {
+  display: grid;
+  grid-template-columns: 58px repeat(8, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.daw-song-cell {
+  height: 44px;
+  border-radius: 6px;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  background: #131823;
+  cursor: pointer;
+  transition: transform 0.07s ease, background-color 0.08s ease;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: "Share Tech Mono", monospace;
+  font-size: 9px;
+  font-weight: 700;
+  color: rgba(148, 163, 184, 0.45);
+}
+
+.daw-song-cell.song-on {
+  color: #05080f;
+  border-color: rgba(255, 255, 255, 0.7);
+  box-shadow: 0 0 12px var(--pat-color, #a3e635);
+  background: var(--pat-color, #a3e635);
+}
+
+.daw-song-cell.playhead-bar {
+  box-shadow: 0 0 0 2px #a3e635 !important;
+}
+
+.daw-song-cell:active {
+  transform: scale(0.95);
+}
+
+/* Live MPC Drum Pads */
+.daw-pad {
+  position: relative;
+  min-height: 68px;
+  border-radius: 10px;
+  border: 1.5px solid color-mix(in srgb, var(--pad-color, #00f0ff) 65%, #334155);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--pad-color, #00f0ff) 16%, #0f141e) 0%, #0b0f17 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 3px 10px rgba(0, 0, 0, 0.5);
+  transition: transform 0.05s ease, box-shadow 0.06s ease, background-color 0.06s ease;
+  cursor: pointer;
+}
+
+.daw-pad.pad-hit {
+  transform: scale(0.94);
+  background: var(--pad-color, #00f0ff);
+  color: #04070d !important;
+  box-shadow: 0 0 20px var(--pad-color, #00f0ff), inset 0 0 12px rgba(255, 255, 255, 0.6);
+}
+
+/* Playable Synth Keyboard */
+.daw-kbd-key {
+  min-width: 34px;
+  height: 92px;
+  border-radius: 0 0 6px 6px;
+  border: 1px solid #334155;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  padding-bottom: 6px;
+  font-family: "Share Tech Mono", monospace;
+  font-size: 9px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.04s ease, background-color 0.04s ease;
+}
+
+.daw-kbd-key.is-white {
+  background: linear-gradient(180deg, #e2e8f0 0%, #f8fafc 100%);
+  color: #0f172a;
+}
+
+.daw-kbd-key.is-black {
+  background: linear-gradient(180deg, #1e293b 0%, #0f172a 100%);
+  color: #e2e8f0;
+}
+
+.daw-kbd-key.is-root {
+  background: linear-gradient(180deg, #a3e635 0%, #d9f99d 100%);
+  color: #06090f;
+}
+
+.daw-kbd-key.kbd-hit {
+  background: #00f0ff !important;
+  color: #000000 !important;
+  transform: translateY(2px);
+  box-shadow: 0 0 14px #00f0ff;
+}
+
+/* Touch-Friendly Sliders */
+.daw-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 6px;
+  background: #1e293b;
+  border-radius: 999px;
+  outline: none;
+  touch-action: none;
+  cursor: pointer;
+}
+
+.daw-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #a3e635;
+  border: 2px solid #05080f;
+  box-shadow: 0 0 8px rgba(163, 230, 53, 0.7);
+  cursor: pointer;
+}
+
+.daw-slider::-moz-range-thumb {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #a3e635;
+  border: 2px solid #05080f;
+  box-shadow: 0 0 8px rgba(163, 230, 53, 0.7);
+  cursor: pointer;
+}
+
+.daw-slider-cyan::-webkit-slider-thumb {
+  background: #00f0ff;
+  box-shadow: 0 0 8px rgba(0, 240, 255, 0.7);
+}
+
+.daw-slider-cyan::-moz-range-thumb {
+  background: #00f0ff;
+  box-shadow: 0 0 8px rgba(0, 240, 255, 0.7);
+}
+
+.daw-slider-pink::-webkit-slider-thumb {
+  background: #ec4899;
+  box-shadow: 0 0 8px rgba(236, 72, 153, 0.7);
+}
+
+.daw-slider-pink::-moz-range-thumb {
+  background: #ec4899;
+  box-shadow: 0 0 8px rgba(236, 72, 153, 0.7);
+}

@@ -332,6 +332,30 @@ function drawUnderground() {
   ctx.fillStyle = '#38bdf8'; ctx.font = 'bold 8px "Share Tech Mono"';
   ctx.fillText("[AUDIT DISCOGRAPHY]", 908, 198);
 
+  // Lowlife Studio Mobile Beat DAW Workstation
+  ctx.fillStyle = '#090e14'; ctx.fillRect(1105, 120, 165, 90);
+  ctx.strokeStyle = ugTelemetry.active && ugTelemetry.onBeat ? '#00f0ff' : '#a3e635';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(1105, 120, 165, 90);
+  // Animated 8x2 step sequencer pads
+  const dawTick = Math.floor(Date.now() / 180) % 8;
+  for (let row = 0; row < 2; row++) {
+    for (let col = 0; col < 8; col++) {
+      const lit = (col === dawTick) || ((row === 0 && col % 2 === 0) || (row === 1 && (col === 2 || col === 6)));
+      ctx.fillStyle = col === dawTick ? '#a3e635' : (lit ? (row === 0 ? '#00f0ff' : '#ec4899') : '#1e293b');
+      ctx.fillRect(1117 + col * 18, 130 + row * 12, 14, 8);
+    }
+  }
+  // Mini keyboard strip
+  ctx.fillStyle = '#e2e8f0';
+  ctx.fillRect(1117, 158, 140, 12);
+  ctx.fillStyle = '#0f172a';
+  [1127, 1141, 1169, 1183, 1197, 1225, 1239].forEach(kx => ctx.fillRect(kx, 158, 7, 7));
+  ctx.fillStyle = '#f8fafc'; ctx.font = 'bold 9px "Share Tech Mono"';
+  ctx.fillText("LOWLIFE STUDIO", 1146, 185);
+  ctx.fillStyle = '#a3e635'; ctx.font = 'bold 8px "Share Tech Mono"';
+  ctx.fillText("[OPEN BEAT DAW]", 1148, 200);
+
   const arcadeTitles = ['VOID INVADERS', 'PAC-LOWLIFE', 'SUPER LOWLIFE'];
   arcadeTitles.forEach((title, idx) => {
     const ax = 1650 + idx * 150;
@@ -926,6 +950,8 @@ function drawTacticalRadar(dim) {
     ctx.fillRect(rx + 180 * sx, ry + 200 * sy, Math.max(3, 150 * sx), Math.max(2.5, 75 * sy));
     ctx.fillStyle = '#4ade80';
     ctx.fillRect(rx + 880 * sx, ry + 120 * sy, Math.max(3, 160 * sx), Math.max(2.5, 90 * sy));
+    ctx.fillStyle = '#a3e635';
+    ctx.fillRect(rx + 1105 * sx, ry + 120 * sy, Math.max(3, 165 * sx), Math.max(2.5, 90 * sy));
 
     // Warp Portal to Retrocade (2200, 900)
     ctx.strokeStyle = '#ec4899';
