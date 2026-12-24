@@ -644,6 +644,12 @@ const Entities = {
           const xpReward = Math.round(baseXp * haloMult);
           State.addXp(xpReward, `${npc.name} ELIMINATED`);
         }
+        if (window.QuestSystem && typeof QuestSystem.recordEvent === 'function') {
+          if (npc.questId) QuestSystem.recordEvent('quest_enemy_kill', { questId: npc.questId });
+          const enemyDim = npc.dim || 'wasteland';
+          if (enemyDim === 'wasteland') QuestSystem.recordEvent('wasteland_kill', {});
+          else if (enemyDim === 'horizon') QuestSystem.recordEvent('horizon_kill', {});
+        }
       }
     }
   },
@@ -959,6 +965,29 @@ const Entities = {
 
     this.updateHostileAI();
     this.updateLootPickups();
+
+    // Auto-collect quest-gated secret items when player steps onto them
+    if (window.QuestSystem && Array.isArray(QuestSystem.activeSecretItems) && window.State) {
+      const dimNow = State.currentDimension;
+      for (let i = QuestSystem.activeSecretItems.length - 1; i >= 0; i--) {
+        const si = QuestSystem.activeSecretItems[i];
+        if (si.dim === dimNow && Math.hypot((p.x + p.width / 2) - si.x, (p.y + p.height / 2) - si.y) < 34) {
+          QuestSystem.collectSecretItem(si);
+        }
+      }
+    }
+
+    // Safe-Zone Passive HP Regeneration (Bonfire, Rust Sanctuary, Euphoric Fountain)
+    if (window.State && this.isPointInSafeZone(p.x, p.y, State.currentDimension)) {
+      p.safeHealTimer = (p.safeHealTimer || 0) + 1;
+      if (p.safeHealTimer >= 18) {
+        p.safeHealTimer = 0;
+        if (State.userProfile && State.userProfile.hp < (State.userProfile.maxHp || 100)) {
+          State.userProfile.hp = Math.min(State.userProfile.maxHp || 100, State.userProfile.hp + 1);
+          if (typeof State.updateHud === 'function') State.updateHud();
+        }
+      }
+    }
   },
 
   updateHostileAI() {

@@ -89,6 +89,9 @@ const CasinoGame = {
     if (window.State && typeof State.recordDailyAction === 'function') {
       State.recordDailyAction('casino_spin', 1);
     }
+    if (window.QuestSystem && typeof QuestSystem.recordEvent === 'function') {
+      QuestSystem.recordEvent('casino_spin', {});
+    }
 
     if (window.AudioEngine && typeof AudioEngine.playSfx === 'function') AudioEngine.playSfx('spin');
     const r1 = document.getElementById('slotReel1');

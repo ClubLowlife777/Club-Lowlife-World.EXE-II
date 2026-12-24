@@ -78,6 +78,33 @@ const DawEngine = {
   visualQueue: [],
   _activePresetId: 'club_lowlife',
   _onTransportStop: null,
+  _undoStack: [],
+  activeSlot: 0,
+
+  pushUndo() {
+    try {
+      const p = this.ensureProject();
+      const snap = JSON.stringify({ patterns: p.patterns, song: p.song, bpm: p.bpm, swing: p.swing });
+      if (this._undoStack.length > 0 && this._undoStack[this._undoStack.length - 1] === snap) return;
+      this._undoStack.push(snap);
+      if (this._undoStack.length > 25) this._undoStack.shift();
+    } catch (_) {}
+  },
+
+  undo() {
+    if (!this._undoStack.length) return false;
+    try {
+      const snap = JSON.parse(this._undoStack.pop());
+      const p = this.ensureProject();
+      if (snap.patterns) p.patterns = snap.patterns;
+      if (snap.song) p.song = snap.song;
+      if (typeof snap.bpm === 'number') p.bpm = snap.bpm;
+      if (typeof snap.swing === 'number') p.swing = snap.swing;
+      return true;
+    } catch (_) {
+      return false;
+    }
+  },
 
   clamp(val, min, max, fallback = min) {
     const n = Number(val);
@@ -196,6 +223,146 @@ const DawEngine = {
       });
       return arr;
     };
+
+    if (presetId === 'dancing_remix') {
+      const p = this.createDefaultProject('DANCING REMIX', 130);
+      p.rootNote = 4; // E minor
+      p.scale = 'minor';
+      p.swing = 4;
+      p.channels[5].name = 'DANCING SUB';
+      p.channels[5].instrument = 'bass_808';
+      p.channels[6].name = 'DANCING LEAD';
+      p.channels[6].instrument = 'synth_lead';
+      p.channels[7].name = 'CM9 CHORDS';
+      p.channels[7].instrument = 'synth_keys';
+      p.fx.reverbMix = 0.28;
+      p.fx.delayMix = 0.22;
+      p.fx.delayDiv = '1/8';
+
+      // 4-on-the-floor Club Kick + Snare/Clap + Offbeat Hat
+      p.patterns[0].steps[0] = makeSteps([0, 4, 8, 12]);
+      p.patterns[0].steps[1] = makeSteps([4, 12]);
+      p.patterns[0].steps[2] = makeSteps([4, 12]);
+      p.patterns[0].steps[3] = makeSteps([2, 6, 10, 14]);
+      p.patterns[0].steps[4] = makeSteps([2, 10]);
+      // Official "DANCING" Drop Bass MIDI (C3=48, E2=40, G2=43)
+      p.patterns[0].notes[5] = [
+        { step: 0, midi: 48, len: 6, vel: 0.94 },
+        { step: 6, midi: 48, len: 2, vel: 0.85 },
+        { step: 8, midi: 40, len: 4, vel: 0.92 },
+        { step: 12, midi: 43, len: 2, vel: 0.88 },
+        { step: 14, midi: 48, len: 2, vel: 0.90 }
+      ];
+
+      // Official "DANCING" Lead & Syncopated 9th Chords
+      p.patterns[1].notes[6] = [
+        { step: 0, midi: 71, len: 4, vel: 0.82 }, // B4
+        { step: 6, midi: 64, len: 4, vel: 0.78 }, // E4
+        { step: 10, midi: 71, len: 2, vel: 0.84 },
+        { step: 12, midi: 67, len: 2, vel: 0.80 }, // G4
+        { step: 14, midi: 74, len: 2, vel: 0.86 }  // D5
+      ];
+      p.patterns[1].notes[7] = [
+        { step: 0, midi: 60, len: 3, vel: 0.52 }, { step: 0, midi: 64, len: 3, vel: 0.5 }, { step: 0, midi: 67, len: 3, vel: 0.5 }, { step: 0, midi: 71, len: 3, vel: 0.48 },
+        { step: 6, midi: 60, len: 3, vel: 0.52 }, { step: 6, midi: 64, len: 3, vel: 0.5 }, { step: 6, midi: 67, len: 3, vel: 0.5 },
+        { step: 10, midi: 59, len: 4, vel: 0.54 }, { step: 10, midi: 64, len: 4, vel: 0.52 }, { step: 10, midi: 67, len: 4, vel: 0.5 }
+      ];
+
+      p.patterns[2] = JSON.parse(JSON.stringify(p.patterns[0]));
+      p.patterns[2].notes[6] = JSON.parse(JSON.stringify(p.patterns[1].notes[6]));
+      p.patterns[2].notes[7] = JSON.parse(JSON.stringify(p.patterns[1].notes[7]));
+
+      p.patterns[3].steps[0] = makeSteps([0, 4, 8, 12, 14]);
+      p.patterns[3].steps[2] = makeSteps([12, 14, 15]);
+      p.patterns[3].notes[7] = JSON.parse(JSON.stringify(p.patterns[1].notes[7]));
+
+      p.song = [
+        [true,  true,  false, false, false, false, true,  false],
+        [false, true,  false, false, false, false, false, true ],
+        [false, false, true,  true,  true,  true,  false, false],
+        [false, false, false, false, false, false, true,  true ]
+      ];
+      return p;
+    }
+
+    if (presetId === '777_remix') {
+      const p = this.createDefaultProject('777 HIGHS REMIX', 136);
+      p.rootNote = 7; // G minor
+      p.scale = 'minor';
+      p.swing = 12;
+      p.channels[5].name = '777 REESE';
+      p.channels[5].instrument = 'bass_reese';
+      p.channels[6].name = 'HIGHS SAW';
+      p.channels[6].instrument = 'synth_lead';
+      p.channels[7].name = 'CASINO BELL';
+      p.channels[7].instrument = 'synth_keys';
+      p.fx.drive = 0.16;
+      p.fx.reverbMix = 0.30;
+
+      p.patterns[0].steps[0] = makeSteps([0, 3, 8, 10, 14]);
+      p.patterns[0].steps[1] = makeSteps([4, 12]);
+      p.patterns[0].steps[2] = makeSteps([4, 12, 15]);
+      p.patterns[0].steps[3] = makeSteps([0, 2, 4, 6, 7, 8, 10, 12, 13, 14, 15]);
+      p.patterns[0].notes[5] = [
+        { step: 0, midi: 43, len: 6, vel: 0.90 },
+        { step: 8, midi: 46, len: 4, vel: 0.88 },
+        { step: 12, midi: 41, len: 4, vel: 0.86 }
+      ];
+      p.patterns[1].notes[6] = [
+        { step: 0, midi: 67, len: 2, vel: 0.78 }, { step: 2, midi: 70, len: 2, vel: 0.76 },
+        { step: 4, midi: 74, len: 2, vel: 0.82 }, { step: 8, midi: 77, len: 4, vel: 0.86 },
+        { step: 12, midi: 74, len: 2, vel: 0.78 }, { step: 14, midi: 70, len: 2, vel: 0.75 }
+      ];
+      p.patterns[2] = JSON.parse(JSON.stringify(p.patterns[0]));
+      p.patterns[2].notes[6] = JSON.parse(JSON.stringify(p.patterns[1].notes[6]));
+      p.patterns[3].steps[0] = makeSteps([0, 8]);
+      p.patterns[3].notes[6] = JSON.parse(JSON.stringify(p.patterns[1].notes[6]));
+      p.song = [
+        [true, true, false, false, false, false, true, false],
+        [false, true, false, false, false, false, false, true],
+        [false, false, true, true, true, true, false, false],
+        [false, false, false, false, false, false, true, true]
+      ];
+      return p;
+    }
+
+    if (presetId === 'galaga_remix') {
+      const p = this.createDefaultProject('GALAGA REMIX', 142);
+      p.rootNote = 2; // D minor
+      p.scale = 'harmonic_minor';
+      p.swing = 6;
+      p.channels[5].name = 'VOID 808';
+      p.channels[5].instrument = 'bass_808';
+      p.channels[6].name = 'GALAGA NES';
+      p.channels[6].instrument = 'synth_nes';
+      p.channels[7].name = 'RAIDEN 303';
+      p.channels[7].instrument = 'synth_acid';
+      p.fx.drive = 0.20;
+      p.fx.delayMix = 0.24;
+
+      p.patterns[0].steps[0] = makeSteps([0, 4, 8, 12, 14]);
+      p.patterns[0].steps[1] = makeSteps([4, 12]);
+      p.patterns[0].steps[3] = makeSteps([0, 1, 2, 4, 6, 8, 9, 10, 12, 14, 15]);
+      p.patterns[0].notes[5] = [
+        { step: 0, midi: 38, len: 4, vel: 0.94 }, { step: 8, midi: 38, len: 4, vel: 0.90 }, { step: 12, midi: 45, len: 4, vel: 0.92 }
+      ];
+      p.patterns[1].notes[6] = [
+        { step: 0, midi: 62, len: 1, vel: 0.78 }, { step: 2, midi: 65, len: 1, vel: 0.78 },
+        { step: 4, midi: 69, len: 1, vel: 0.82 }, { step: 6, midi: 74, len: 2, vel: 0.86 },
+        { step: 8, midi: 73, len: 2, vel: 0.82 }, { step: 10, midi: 69, len: 2, vel: 0.78 },
+        { step: 12, midi: 65, len: 2, vel: 0.76 }, { step: 14, midi: 64, len: 2, vel: 0.78 }
+      ];
+      p.patterns[2] = JSON.parse(JSON.stringify(p.patterns[0]));
+      p.patterns[2].notes[6] = JSON.parse(JSON.stringify(p.patterns[1].notes[6]));
+      p.patterns[3].steps[2] = makeSteps([4, 8, 12, 14, 15]);
+      p.song = [
+        [true, true, false, false, false, false, true, false],
+        [false, true, false, false, false, false, false, true],
+        [false, false, true, true, true, true, false, false],
+        [false, false, false, false, false, false, true, true]
+      ];
+      return p;
+    }
 
     if (presetId === 'night_shift') {
       const p = this.createDefaultProject('NIGHT SHIFT', 140);
@@ -479,16 +646,19 @@ const DawEngine = {
     return this.project;
   },
 
-  saveProject() {
+  saveProject(slotIdx = this.activeSlot) {
     try {
+      const sIdx = Math.max(0, Math.min(3, Number(slotIdx) || 0));
+      this.activeSlot = sIdx;
       const proj = this.ensureProject();
+      const key = sIdx === 0 ? this.STORAGE_KEY : `${this.STORAGE_KEY}_slot${sIdx}`;
       const payload = JSON.stringify({
         savedAt: Date.now(),
         presetId: this._activePresetId,
         project: proj
       });
       if (typeof localStorage !== 'undefined' && localStorage) {
-        localStorage.setItem(this.STORAGE_KEY, payload);
+        localStorage.setItem(key, payload);
         return true;
       }
     } catch (e) {
@@ -497,10 +667,13 @@ const DawEngine = {
     return false;
   },
 
-  loadProject() {
+  loadProject(slotIdx = this.activeSlot) {
     try {
       if (typeof localStorage === 'undefined' || !localStorage) return null;
-      const raw = localStorage.getItem(this.STORAGE_KEY);
+      const sIdx = Math.max(0, Math.min(3, Number(slotIdx) || 0));
+      this.activeSlot = sIdx;
+      const key = sIdx === 0 ? this.STORAGE_KEY : `${this.STORAGE_KEY}_slot${sIdx}`;
+      const raw = localStorage.getItem(key);
       if (!raw) return null;
       const parsed = JSON.parse(raw);
       if (!parsed || typeof parsed !== 'object') return null;
@@ -1295,6 +1468,62 @@ const DawEngine = {
     const safeName = (proj.name || 'lowlife-beat').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'lowlife-beat';
     const filename = `${safeName}-${Math.round(proj.bpm)}bpm.wav`;
     return { blob, filename, durationSec };
+  },
+
+  // =========================================================================
+  // 1-TAP SHAREABLE BEAT LINKS (?beat=...)
+  // =========================================================================
+  encodeBeatToToken() {
+    try {
+      const proj = this.ensureProject();
+      const json = JSON.stringify(proj);
+      const bytes = new TextEncoder().encode(json);
+      let bin = '';
+      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+      return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    } catch (e) {
+      console.warn('Beat encode error:', e);
+      return '';
+    }
+  },
+
+  decodeBeatToken(token) {
+    try {
+      if (!token || typeof token !== 'string' || token.length > 28000) return null;
+      const b64 = token.replace(/-/g, '+').replace(/_/g, '/');
+      const bin = atob(b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const json = new TextDecoder().decode(bytes);
+      const parsed = JSON.parse(json);
+      return this.sanitizeProject(parsed);
+    } catch (e) {
+      console.warn('Beat decode error:', e);
+      return null;
+    }
+  },
+
+  getShareUrl() {
+    const token = this.encodeBeatToToken();
+    if (!token || typeof window === 'undefined' || !window.location) return '';
+    const base = window.location.origin + window.location.pathname;
+    return `${base}?beat=${token}`;
+  },
+
+  loadBeatFromUrl() {
+    try {
+      if (typeof window === 'undefined' || !window.location || !window.location.search) return false;
+      const params = new URLSearchParams(window.location.search);
+      const token = params.get('beat');
+      if (!token) return false;
+      const decoded = this.decodeBeatToken(token);
+      if (!decoded) return false;
+      this.project = decoded;
+      this._activePresetId = 'custom';
+      return true;
+    } catch (e) {
+      return false;
+    }
   }
 };
 

@@ -189,8 +189,47 @@ const LowlifeDaw = {
     if (this.activeTab === 'rack' || this.activeTab === 'piano') this.renderActiveTab();
   },
 
+  undoEdit() {
+    if (!window.DawEngine) return;
+    if (DawEngine.undo()) {
+      this.renderTransport();
+      this.renderActiveTab();
+      if (window.State) State.showToast('UNDID LAST EDIT ↩️');
+    } else if (window.State) {
+      State.showToast('NOTHING TO UNDO');
+    }
+  },
+
+  switchSlot(slotIdx) {
+    if (!window.DawEngine) return;
+    const sIdx = Math.max(0, Math.min(3, Number(slotIdx) || 0));
+    DawEngine.activeSlot = sIdx;
+    const loaded = DawEngine.loadProject(sIdx);
+    if (loaded) {
+      DawEngine.project = loaded;
+      if (window.State) State.showToast(`LOADED SAVE SLOT ${sIdx + 1}: ${loaded.name} 💾`);
+    } else {
+      if (window.State) State.showToast(`SLOT ${sIdx + 1} SELECTED (HIT 💾 TO SAVE HERE)`);
+    }
+    this.renderTransport();
+    this.renderActiveTab();
+  },
+
+  renameBeat() {
+    if (!window.DawEngine) return;
+    const p = DawEngine.ensureProject();
+    if (window.prompt) {
+      const next = window.prompt('Rename your beat:', p.name || 'MY BEAT');
+      if (next && next.trim()) {
+        p.name = next.trim().slice(0, 28).toUpperCase();
+        this.renderTransport();
+      }
+    }
+  },
+
   copyPatternToNext() {
     if (!window.DawEngine) return;
+    DawEngine.pushUndo();
     const p = DawEngine.ensureProject();
     const srcIdx = DawEngine.activePattern;
     const dstIdx = (srcIdx + 1) % DawEngine.NUM_PATTERNS;
@@ -223,9 +262,31 @@ const LowlifeDaw = {
     const ok = DawEngine.saveProject();
     if (ok) {
       this.awardProducerXpOnce();
+      if (window.QuestSystem && typeof QuestSystem.recordEvent === 'function') {
+        QuestSystem.recordEvent('daw_save', { bpm: DawEngine.ensureProject().bpm });
+      }
       if (window.State) State.showToast('BEAT SAVED LOCALLY! 💾');
     } else {
       if (window.State) State.showToast('SAVE FAILED (STORAGE FULL/BLOCKED)');
+    }
+  },
+
+  async shareBeatLink() {
+    if (!window.DawEngine) return;
+    const url = DawEngine.getShareUrl();
+    if (!url) return;
+    if (window.QuestSystem && typeof QuestSystem.recordEvent === 'function') {
+      QuestSystem.recordEvent('daw_share', {});
+    }
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(url);
+        if (window.State) State.showToast('BEAT SHARE LINK COPIED! 🔗 DM OR POST IT!');
+        return;
+      }
+    } catch (_) {}
+    if (window.prompt) {
+      window.prompt('Copy your Lowlife Studio Beat Link:', url);
     }
   },
 
@@ -246,6 +307,9 @@ const LowlifeDaw = {
         try { URL.revokeObjectURL(url); } catch (_) {}
       }, 5000);
       this.awardProducerXpOnce();
+      if (window.QuestSystem && typeof QuestSystem.recordEvent === 'function') {
+        QuestSystem.recordEvent('daw_export', { filename });
+      }
       if (window.State) State.showToast(`EXPORTED ${filename} (${durationSec.toFixed(1)}s) ⬇️`);
     } catch (e) {
       console.warn('WAV export failed:', e);
@@ -304,19 +368,31 @@ const LowlifeDaw = {
         <div class="flex items-center gap-2 min-w-0">
           <div class="leading-tight min-w-0">
             <div class="text-[8px] font-mono text-lime-400 tracking-widest uppercase">CLUB LOWLIFE // MOBILE DAW</div>
-            <div class="text-xs sm:text-sm font-cyber font-bold text-white truncate">LOWLIFE STUDIO</div>
+            <button onclick="LowlifeDaw.renameBeat()" class="text-xs sm:text-sm font-cyber font-bold text-white truncate hover:text-lime-300 text-left" title="Tap to Rename Beat">${this.escapeHtml(p.name || 'LOWLIFE STUDIO')} ✏️</button>
           </div>
           <canvas id="dawMeterCanvas" width="68" height="22" class="hidden sm:block rounded bg-black border border-neutral-800"></canvas>
         </div>
 
-        <!-- Preset + Save + Export + Exit -->
+        <!-- Preset + Slots + Undo + Share + Save + Export + Exit -->
         <div class="flex items-center gap-1 flex-wrap justify-end">
-          <select id="dawPresetSelect" onchange="LowlifeDaw.loadPreset(this.value)" class="bg-neutral-900 border border-neutral-700 text-[#00f0ff] text-[9px] sm:text-[10px] font-mono rounded px-1 py-1 max-w-[112px] sm:max-w-[138px]">
-            <option value="club_lowlife" ${DawEngine._activePresetId === 'club_lowlife' ? 'selected' : ''}>CLUB LOWLIFE</option>
-            <option value="night_shift" ${DawEngine._activePresetId === 'night_shift' ? 'selected' : ''}>NIGHT SHIFT</option>
-            <option value="retrocade_house" ${DawEngine._activePresetId === 'retrocade_house' ? 'selected' : ''}>RETROCADE 8-BIT</option>
-            <option value="blank" ${DawEngine._activePresetId === 'blank' ? 'selected' : ''}>BLANK CANVAS</option>
+          <select id="dawSlotSelect" onchange="LowlifeDaw.switchSlot(this.value)" class="bg-neutral-900 border border-neutral-700 text-amber-300 text-[9px] font-mono rounded px-1 py-1" title="Beat Save Slots">
+            ${[0, 1, 2, 3].map(s => `<option value="${s}" ${DawEngine.activeSlot === s ? 'selected' : ''}>S${s + 1}</option>`).join('')}
           </select>
+          <select id="dawPresetSelect" onchange="LowlifeDaw.loadPreset(this.value)" class="bg-neutral-900 border border-neutral-700 text-[#00f0ff] text-[9px] sm:text-[10px] font-mono rounded px-1 py-1 max-w-[100px] sm:max-w-[138px]">
+            <optgroup label="── OFFICIAL REMIX PACK ──">
+              <option value="dancing_remix" ${DawEngine._activePresetId === 'dancing_remix' ? 'selected' : ''}>DANCING REMIX</option>
+              <option value="777_remix" ${DawEngine._activePresetId === '777_remix' ? 'selected' : ''}>777 HIGHS REMIX</option>
+              <option value="galaga_remix" ${DawEngine._activePresetId === 'galaga_remix' ? 'selected' : ''}>GALAGA REMIX</option>
+            </optgroup>
+            <optgroup label="── STUDIO STARTERS ──">
+              <option value="club_lowlife" ${DawEngine._activePresetId === 'club_lowlife' ? 'selected' : ''}>CLUB LOWLIFE</option>
+              <option value="night_shift" ${DawEngine._activePresetId === 'night_shift' ? 'selected' : ''}>NIGHT SHIFT</option>
+              <option value="retrocade_house" ${DawEngine._activePresetId === 'retrocade_house' ? 'selected' : ''}>RETROCADE 8-BIT</option>
+              <option value="blank" ${DawEngine._activePresetId === 'blank' ? 'selected' : ''}>BLANK CANVAS</option>
+            </optgroup>
+          </select>
+          <button onclick="LowlifeDaw.undoEdit()" class="px-2 py-1 rounded bg-neutral-800 border border-neutral-600 text-neutral-200 font-cyber font-bold text-[9.5px] active:scale-95 transition" title="Undo Last Edit">↩️</button>
+          <button onclick="LowlifeDaw.shareBeatLink()" class="px-2 py-1 rounded bg-neutral-800 border border-purple-500/50 text-purple-300 font-cyber font-bold text-[9.5px] active:scale-95 transition" title="Copy Shareable Beat Link">🔗</button>
           <button onclick="LowlifeDaw.saveBeat()" class="px-2 py-1 rounded bg-neutral-800 border border-cyan-500/50 text-cyan-300 font-cyber font-bold text-[9.5px] active:scale-95 transition" title="Save Beat Locally">💾</button>
           <button onclick="LowlifeDaw.exportWavBeat()" ${this._exportBusy ? 'disabled' : ''} class="px-2 py-1 rounded bg-gradient-to-r from-cyan-400 to-lime-400 text-black font-cyber font-bold text-[9.5px] active:scale-95 transition" title="Export Real .WAV Audio">${this._exportBusy ? '⏳...' : '⬇️ WAV'}</button>
           <button onclick="LowlifeDaw.close()" class="px-2 py-1 rounded bg-neutral-900 border border-neutral-700 text-neutral-300 hover:text-white font-cyber font-bold text-[10px] active:scale-95 transition">✕</button>
@@ -427,6 +503,7 @@ const LowlifeDaw = {
         const pat = DawEngine.ensureProject().patterns[DawEngine.activePattern];
         const cur = pat.steps[ch][step] > 0;
         const nextVal = cur ? 0 : 0.92;
+        DawEngine.pushUndo();
         this._isPainting = true;
         this._paintValue = nextVal;
         this._paintChannel = ch;
@@ -463,6 +540,7 @@ const LowlifeDaw = {
   },
 
   fillChannel(everyN) {
+    DawEngine.pushUndo();
     const pat = DawEngine.ensureProject().patterns[DawEngine.activePattern];
     for (let s = 0; s < DawEngine.NUM_STEPS; s++) {
       pat.steps[this.selectedChannel][s] = (s % everyN === 0) ? 0.92 : 0;
@@ -472,6 +550,7 @@ const LowlifeDaw = {
   },
 
   clearChannel() {
+    DawEngine.pushUndo();
     const pat = DawEngine.ensureProject().patterns[DawEngine.activePattern];
     pat.steps[this.selectedChannel].fill(0);
     pat.notes[this.selectedChannel] = [];
@@ -479,6 +558,7 @@ const LowlifeDaw = {
   },
 
   clearPattern() {
+    DawEngine.pushUndo();
     const p = DawEngine.ensureProject();
     p.patterns[DawEngine.activePattern] = DawEngine.createEmptyPattern();
     this.renderActiveTab();
@@ -580,6 +660,7 @@ const LowlifeDaw = {
   },
 
   togglePianoNote(midi, step) {
+    DawEngine.pushUndo();
     const p = DawEngine.ensureProject();
     const pat = p.patterns[DawEngine.activePattern];
     const list = pat.notes[this.selectedChannel];
@@ -614,6 +695,7 @@ const LowlifeDaw = {
   },
 
   clearNotes() {
+    DawEngine.pushUndo();
     DawEngine.ensureProject().patterns[DawEngine.activePattern].notes[this.selectedChannel] = [];
     this.renderActiveTab();
   },

@@ -283,6 +283,9 @@ const VoidInvaders = {
       this.rewardsPaid = true;
       State.awardArcadeRewards("LOWLIFE GALAGA", this.score, this.wave > 1);
     }
+    if (window.QuestSystem && typeof QuestSystem.recordEvent === 'function' && this.score > 0) {
+      QuestSystem.recordEvent('galaga_score', { score: this.score, wave: this.wave });
+    }
   },
 
   endGame(victory = false) {
@@ -293,6 +296,9 @@ const VoidInvaders = {
     if (!this.rewardsPaid && window.State && typeof State.awardArcadeRewards === 'function') {
       this.rewardsPaid = true;
       this.lastRewards = State.awardArcadeRewards("LOWLIFE GALAGA", this.score, victory || this.wave > 1);
+    }
+    if (window.QuestSystem && typeof QuestSystem.recordEvent === 'function' && this.score > 0) {
+      QuestSystem.recordEvent('galaga_score', { score: this.score, wave: this.wave });
     }
   },
 

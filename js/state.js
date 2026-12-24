@@ -398,13 +398,16 @@ const State = {
     bossKillCounts: {}, // Tracks how many times each World Boss has been defeated
     chestsOpened: [],
     completedStreamingQuests: [],
-    arcadeHighScores: { voidInvaders: 0, gridRunner: 0, lowlifeLeap: 0 },
+    arcadeHighScores: { voidInvaders: 0, gridRunner: 0, lowlifeLeap: 0, rhythmFloor: 0 },
+    quests: { active: {}, completed: [] },
     dailyDate: "",
     dailyLoginClaimed: false,
     dailyProgress: { arcade_play: 0, casino_spin: 0, music_switch: 0, combat_kill: 0 },
     dailyClaimed: [],
     hasSeenGuide: false,
     crtEnabled: true, // Persists CRT Scanlines On/Off preference
+    sfxMuted: false,
+    touchScale: 'std', // 'std' | 'compact'
     lastDimension: "underground",
     lastPosition: { x: 350, y: 750 }
   },
@@ -431,7 +434,13 @@ const State = {
           this.userProfile.activeSkin = 'nirvana_veteran';
         }
         if (!this.userProfile.arcadeHighScores || typeof this.userProfile.arcadeHighScores !== 'object') {
-          this.userProfile.arcadeHighScores = { voidInvaders: 0, gridRunner: 0, lowlifeLeap: 0 };
+          this.userProfile.arcadeHighScores = { voidInvaders: 0, gridRunner: 0, lowlifeLeap: 0, rhythmFloor: 0 };
+        }
+        if (typeof this.userProfile.arcadeHighScores.rhythmFloor !== 'number') {
+          this.userProfile.arcadeHighScores.rhythmFloor = 0;
+        }
+        if (!this.userProfile.quests || typeof this.userProfile.quests !== 'object') {
+          this.userProfile.quests = { active: {}, completed: [] };
         }
         if (!this.userProfile.dailyProgress || typeof this.userProfile.dailyProgress !== 'object') {
           this.userProfile.dailyProgress = { arcade_play: 0, casino_spin: 0, music_switch: 0, combat_kill: 0 };
@@ -499,6 +508,12 @@ const State = {
     this.checkLevelSkinUnlocks(false);
     this.syncPlayerLevelStats(false);
     this.syncCrtState();
+    if (typeof this.userProfile.sfxMuted === 'boolean' && window.AudioEngine) {
+      AudioEngine.sfxMuted = this.userProfile.sfxMuted;
+      const sfxBtn = document.getElementById('sfxMuteBtn');
+      if (sfxBtn) sfxBtn.innerText = AudioEngine.sfxMuted ? '🔇' : '🔊';
+    }
+    this.applyTouchScale(this.userProfile.touchScale || 'std');
     this.updateHud();
     this.renderSkins();
 
@@ -536,6 +551,64 @@ const State = {
   // =========================================================================
   // CRT SCANLINES ON / OFF TOGGLE (Direct DOM & Class Control)
   // =========================================================================
+  toggleTouchScale() {
+    const next = (this.userProfile.touchScale === 'compact') ? 'std' : 'compact';
+    this.userProfile.touchScale = next;
+    this.applyTouchScale(next);
+    this.save();
+    this.showToast(next === 'compact' ? 'MOBILE PAD: COMPACT MODE 📱' : 'MOBILE PAD: STANDARD MODE 🎮');
+  },
+
+  applyTouchScale(mode) {
+    const tc = document.getElementById('touchControls');
+    if (tc) {
+      tc.style.transform = mode === 'compact' ? 'scale(0.86)' : 'scale(1)';
+      tc.style.transformOrigin = 'bottom center';
+    }
+    const btn = document.getElementById('guideTouchScaleBtn');
+    if (btn) btn.innerText = mode === 'compact' ? '🎮 PAD: COMPACT' : '🎮 PAD: STD';
+  },
+
+  async exportSaveBackup() {
+    try {
+      this.save();
+      const raw = JSON.stringify(this.userProfile);
+      const bytes = new TextEncoder().encode(raw);
+      let bin = '';
+      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+      const code = btoa(bin);
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(code);
+        this.showToast('SAVE BACKUP CODE COPIED TO CLIPBOARD! 📋');
+      } else if (window.prompt) {
+        window.prompt('Copy your Save Backup Code:', code);
+      }
+    } catch (e) {
+      this.showToast('BACKUP EXPORT FAILED');
+    }
+  },
+
+  importSaveBackup(rawCode) {
+    try {
+      const code = (rawCode !== undefined ? rawCode : (window.prompt ? window.prompt('Paste your Club Lowlife Save Backup Code:') : '') || '').trim();
+      if (!code) return false;
+      const bin = atob(code);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const parsed = JSON.parse(new TextDecoder().decode(bytes));
+      if (!parsed || typeof parsed !== 'object') throw new Error('Invalid save');
+      localStorage.setItem('club_lowlife_save', JSON.stringify(parsed));
+      this.init();
+      if (window.QuestSystem && typeof QuestSystem.syncWorldEntities === 'function') QuestSystem.syncWorldEntities();
+      this.updateHud();
+      this.showToast('SAVE BACKUP RESTORED! 🔄✨');
+      return true;
+    } catch (e) {
+      this.showToast('INVALID SAVE BACKUP CODE ❌');
+      return false;
+    }
+  },
+
   toggleCrt() {
     this.userProfile.crtEnabled = !this.userProfile.crtEnabled;
     this.syncCrtState();
@@ -1013,6 +1086,9 @@ const State = {
     }
     const badge = document.getElementById('dimensionBadge');
     if (badge && cfg) badge.innerText = `${cfg.name}`;
+    if (window.QuestSystem && typeof QuestSystem.recordEvent === 'function') {
+      QuestSystem.recordEvent(`visit_${dimKey}`, {});
+    }
     this.save();
     if (cfg) this.showToast(`WARPED TO ${cfg.name}! 🌀`);
   },
@@ -1071,6 +1147,9 @@ const State = {
     }
     if (window.LowlifeDaw && typeof LowlifeDaw.onModalClosed === 'function') {
       LowlifeDaw.onModalClosed();
+    }
+    if (window.DjDeck && typeof DjDeck.onModalClosed === 'function') {
+      DjDeck.onModalClosed();
     }
     if (typeof Input !== 'undefined' && typeof Input.resetKeys === 'function') {
       Input.resetKeys();
@@ -1634,6 +1713,14 @@ const State = {
       { handle: 'KK_TUNER_99', level: 6,  score: 2300, badge: '🔧 MECHANIC' },
       { handle: 'WALKERS_PT',  level: 5,  score: 1520, badge: '👻 PHANTOM' },
       { handle: 'ALLEY_CAT',   level: 3,  score: 780,  badge: '🛡️ RECRUIT' }
+    ],
+    rhythmFloor: [
+      { handle: 'OMG_LOWLIFE', level: 12, score: 5800, badge: '👑 CREATOR' },
+      { handle: 'DJ_LOWLIFE',  level: 10, score: 4400, badge: '🎧 RESIDENT' },
+      { handle: 'NEON_GROOVE', level: 8,  score: 3100, badge: '💃 CLUBBER' },
+      { handle: 'SYNTH_KID',   level: 6,  score: 2150, badge: '🕺 RHYTHM' },
+      { handle: 'MKE_414_VET', level: 5,  score: 1450, badge: '⚡ VANGUARD' },
+      { handle: 'RECRUIT_777', level: 3,  score: 720,  badge: '🛡️ RECRUIT' }
     ],
     bossBounties: [
       { handle: 'OMG_LOWLIFE', level: 12, score: 18, badge: '👑 CREATOR' },

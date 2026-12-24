@@ -61,6 +61,10 @@ const Input = {
         return;
       }
 
+      if (inMiniGame && window.RhythmFloor && State.activeMiniGame === window.RhythmFloor && !e.repeat) {
+        RhythmFloor.handleKey(e.key || e.code);
+      }
+
       if (!inMiniGame) {
         if ((code === 'Space' || key === ' ') && !e.repeat) {
           if (window.Combat && typeof Combat.triggerDash === 'function') Combat.triggerDash();
@@ -500,6 +504,14 @@ const Input = {
       }
     }
 
+    if (window.QuestSystem && Array.isArray(QuestSystem.activeSecretItems)) {
+      for (let si of QuestSystem.activeSecretItems) {
+        if (si.dim === dim && checkOverlap(pBox, { x: si.x - 16, y: si.y - 16, width: 32, height: 32 })) {
+          pushCandidate('secret_item', si, `COLLECT ${si.name} ✨`, 30);
+        }
+      }
+    }
+
     candidates.sort((a, b) => a.dist - b.dist);
     const nearest = candidates.length > 0 ? candidates[0] : null;
 
@@ -542,7 +554,15 @@ const Input = {
       if (rEl) rEl.innerText = data.role || 'OPERATIVE';
       if (dEl) dEl.innerText = data.dialogue || '...';
       if (iEl) iEl.innerText = data.icon || '👤';
+      const qEl = document.getElementById('npcQuestContainer');
+      if (qEl) {
+        qEl.innerHTML = (window.QuestSystem && typeof QuestSystem.renderNpcQuestsHtml === 'function')
+          ? QuestSystem.renderNpcQuestsHtml(data.id)
+          : '';
+      }
       if (modal) modal.classList.remove('hidden');
+    } else if (type === 'secret_item' && window.QuestSystem && typeof QuestSystem.collectSecretItem === 'function') {
+      QuestSystem.collectSecretItem(data);
     } else if (type === 'chest' && window.Entities && typeof Entities.openChest === 'function') {
       Entities.openChest(data);
     } else if (type === 'door' && window.State && typeof State.bypassSecurityDoor === 'function') {

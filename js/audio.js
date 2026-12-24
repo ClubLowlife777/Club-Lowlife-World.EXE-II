@@ -8,6 +8,7 @@ const AudioEngine = {
   ctx: null,
   isBgmPlaying: false,
   _pausedByDaw: false,
+  sfxMuted: false,
   bgmMasterGain: null,
   sfxMasterGain: null,
   analyser: null,
@@ -569,7 +570,22 @@ const AudioEngine = {
     }
   },
 
+  toggleSfxMute() {
+    this.sfxMuted = !this.sfxMuted;
+    if (this.sfxMasterGain && this.ctx) {
+      this.sfxMasterGain.gain.setTargetAtTime(this.sfxMuted ? 0 : 0.35, this.ctx.currentTime, 0.01);
+    }
+    if (window.State && State.userProfile) {
+      State.userProfile.sfxMuted = this.sfxMuted;
+      State.save();
+      State.showToast(this.sfxMuted ? 'SFX MUTED 🔇' : 'SFX ENABLED 🔊');
+    }
+    const btn = document.getElementById('sfxMuteBtn');
+    if (btn) btn.innerText = this.sfxMuted ? '🔇' : '🔊';
+  },
+
   playSfx(type) {
+    if (this.sfxMuted) return;
     if (!this.ctx) this.init();
     if (this.ctx && this.ctx.state === 'suspended') {
       this.ctx.resume();

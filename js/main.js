@@ -505,6 +505,13 @@ function drawRetrocade() {
       ctx.globalAlpha = 1.0;
     }
   }
+  ctx.fillStyle = 'rgba(8, 10, 16, 0.85)';
+  ctx.fillRect(1085, 560, 210, 26);
+  ctx.strokeStyle = '#00f0ff';
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(1085, 560, 210, 26);
+  ctx.fillStyle = '#00f0ff'; ctx.font = 'bold 10px "Share Tech Mono"';
+  ctx.fillText("💃 PLAY 4-LANE RHYTHM [E]", 1098, 577);
 
   // DJ Stage 16-Band Real-Time FFT Visualizer
   ctx.fillStyle = '#4c1d95'; ctx.fillRect(1060, 140, 280, 80);
@@ -519,6 +526,8 @@ function drawRetrocade() {
       : (b % 2 === 0 ? '#00f0ff' : '#ec4899');
     ctx.fillRect(1080 + b * 15, 140 - barH, 10, barH);
   }
+  ctx.fillStyle = '#f472b6'; ctx.font = 'bold 9px "Share Tech Mono"';
+  ctx.fillText("🎧 DJ LIVE STEM DECK [E]", 1126, 206);
 
   ctx.fillStyle = '#38bdf8'; ctx.font = 'bold 12px "Chakra Petch"';
   ctx.fillText("NIRVANA // CLUB LOWLIFE MUSIC KIOSK", 160, 100);
@@ -826,8 +835,8 @@ function drawOffscreenThreatIndicators(dim) {
     const cy = n.y + (n.height || 36) / 2;
     const dist = Math.hypot(cx - Entities.player.x, cy - Entities.player.y);
 
-    // Show indicator if enemy is aggroed or a boss within 850px, and currently outside the visible camera box
-    const isRelevant = n.state === 'aggro' || (n.tier === 'boss' && dist < 850);
+    // Show indicator if enemy is aggroed, quest target, or a boss within 850px, and currently outside the visible camera box
+    const isRelevant = n.state === 'aggro' || !!n.questId || (n.tier === 'boss' && dist < 850);
     if (!isRelevant) return;
 
     const screenX = (cx - camera.x) * zoom;
@@ -845,7 +854,7 @@ function drawOffscreenThreatIndicators(dim) {
     const ix = Math.max(padX, Math.min(canvas.width - padX, screenX));
     const iy = Math.max(padTop, Math.min(canvas.height - padBottom, screenY));
 
-    const col = n.tier === 'boss' ? '#ff003c' : (n.tier === 'mid' ? '#f97316' : '#f43f5e');
+    const col = n.questId ? '#facc15' : (n.tier === 'boss' ? '#ff003c' : (n.tier === 'mid' ? '#f97316' : '#f43f5e'));
     const pulse = 0.75 + Math.sin(Date.now() * 0.012) * 0.25;
 
     ctx.save();
@@ -1117,11 +1126,16 @@ function drawTacticalRadar(dim) {
     });
   }
 
-  // 6. Hostiles & World Bosses
+  // 6. Hostiles, Quest Targets & World Bosses
   if (Entities.hostileNpcs && (dim === 'wasteland' || dim === 'horizon')) {
     Entities.hostileNpcs.forEach(n => {
       if (!n.alive || (n.dim || 'wasteland') !== dim) return;
-      if (n.tier === 'boss') {
+      if (n.questId) {
+        ctx.fillStyle = '#facc15';
+        ctx.beginPath();
+        ctx.arc(rx + n.x * sx, ry + n.y * sy, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (n.tier === 'boss') {
         ctx.fillStyle = '#ff003c';
         ctx.beginPath();
         ctx.arc(rx + n.x * sx, ry + n.y * sy, 3.5, 0, Math.PI * 2);
@@ -1130,6 +1144,17 @@ function drawTacticalRadar(dim) {
         ctx.fillStyle = n.tier === 'mid' ? '#f97316' : 'rgba(244, 63, 94, 0.72)';
         ctx.fillRect(rx + n.x * sx - 1, ry + n.y * sy - 1, 2, 2);
       }
+    });
+  }
+
+  // 6b. Active Quest Secret Items on Minimap (Lime/Cyan beacons)
+  if (window.QuestSystem && Array.isArray(QuestSystem.activeSecretItems)) {
+    QuestSystem.activeSecretItems.forEach(si => {
+      if (si.dim !== dim) return;
+      ctx.fillStyle = '#a3e635';
+      ctx.beginPath();
+      ctx.arc(rx + si.x * sx, ry + si.y * sy, 3.2, 0, Math.PI * 2);
+      ctx.fill();
     });
   }
 
@@ -1342,13 +1367,47 @@ function drawHoldingChamberInterior() {
 }
 
 function drawPortalsAndEntities(dim) {
-  // Friendly NPCs
+  // Friendly NPCs (+ Quest ! / ? Indicators)
   if (typeof Entities !== 'undefined' && Entities.friendlyNpcs) {
     (Entities.friendlyNpcs[dim] || []).forEach(n => {
       const bob = n.dancePhase !== undefined ? Math.sin((Date.now() / 150) + n.dancePhase) * 3.5 : 0;
       drawPixelCharacter(n.x, n.y + bob, n.coat, n.visor, n.pants, 'down', false, 0);
       ctx.fillStyle = '#ffffff'; ctx.font = 'bold 9px "Share Tech Mono"';
       ctx.fillText(n.name, n.x - 12, n.y - 8);
+      if (window.QuestSystem && typeof QuestSystem.getNpcBadge === 'function') {
+        const badge = QuestSystem.getNpcBadge(n.id);
+        if (badge) {
+          const qBob = Math.sin(Date.now() / 160) * 3;
+          ctx.save();
+          ctx.fillStyle = badge === '?' ? '#facc15' : '#a3e635';
+          ctx.font = 'bold 14px "Chakra Petch"';
+          ctx.textAlign = 'center';
+          ctx.fillText(badge, n.x + (n.width || 26) / 2, n.y - 20 + qBob);
+          ctx.restore();
+        }
+      }
+    });
+  }
+
+  // Quest-Gated Secret Items (Only spawned when questline is accepted)
+  if (window.QuestSystem && Array.isArray(QuestSystem.activeSecretItems)) {
+    QuestSystem.activeSecretItems.forEach(si => {
+      if (si.dim !== dim) return;
+      const pulse = 14 + Math.sin(Date.now() / 150) * 3;
+      const floatY = si.y + Math.sin(Date.now() / 190 + si.x) * 4;
+      ctx.save();
+      ctx.strokeStyle = si.color || '#00f0ff';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(si.x, floatY, pulse, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = si.color || '#00f0ff';
+      ctx.font = 'bold 14px "Share Tech Mono"';
+      ctx.textAlign = 'center';
+      ctx.fillText(si.icon || '✨', si.x, floatY + 5);
+      ctx.font = 'bold 8px "Share Tech Mono"';
+      ctx.fillText(`[QUEST] ${si.name}`, si.x, floatY - 18);
+      ctx.restore();
     });
   }
 
@@ -1467,10 +1526,14 @@ function drawPortalsAndEntities(dim) {
         ctx.fillStyle = visorCol;
         ctx.fillRect(n.x - 3, n.y + 12, 4, 8);
         ctx.fillRect(n.x + n.width - 1, n.y + 12, 4, 8);
-        ctx.fillStyle = '#ffffff'; ctx.font = '8px "Share Tech Mono"';
-        ctx.fillText(n.name, n.x - 10, n.y - 6);
+        ctx.fillStyle = n.questId ? '#facc15' : '#ffffff'; ctx.font = '8px "Share Tech Mono"';
+        ctx.fillText(n.questId ? `[QUEST] ${n.name}` : n.name, n.x - 10, n.y - 6);
       } else {
         drawPixelCharacter(n.x, n.y, coatCol, visorCol, pantsCol, 'down', true, Date.now() * 0.02, 1.0, false);
+        if (n.questId) {
+          ctx.fillStyle = '#facc15'; ctx.font = 'bold 8px "Share Tech Mono"';
+          ctx.fillText(`[QUEST] ${n.name}`, n.x - 10, n.y - 6);
+        }
       }
     });
   }
@@ -1802,6 +1865,36 @@ function drawPortalsAndEntities(dim) {
       const lvl = (State.userProfile && State.userProfile.level) ? State.userProfile.level : 1;
       const handleStr = (State.userProfile && State.userProfile.handle) ? State.userProfile.handle : "GUEST";
       renderPlayerCallsign(ctx, p.x, p.y, handleStr, lvl);
+    }
+
+    // Quest GPS Waypoint Compass Arrow around Player
+    if (window.QuestSystem && typeof QuestSystem.getTrackedTarget === 'function') {
+      const tgt = QuestSystem.getTrackedTarget();
+      if (tgt && !tgt.crossDim && tgt.x !== null && tgt.y !== null) {
+        const pcx = p.x + (p.width || 26) / 2;
+        const pcy = p.y + (p.height || 38) / 2;
+        const dist = Math.hypot(tgt.x - pcx, tgt.y - pcy);
+        if (dist > 64) {
+          const ang = Math.atan2(tgt.y - pcy, tgt.x - pcx);
+          const ax = pcx + Math.cos(ang) * 44;
+          const ay = pcy + Math.sin(ang) * 44;
+          const gpsCol = tgt.isReady ? '#facc15' : '#a3e635';
+          ctx.save();
+          ctx.translate(ax, ay);
+          ctx.rotate(ang);
+          ctx.fillStyle = gpsCol;
+          ctx.shadowColor = gpsCol;
+          ctx.shadowBlur = 10;
+          ctx.beginPath();
+          ctx.moveTo(9, 0);
+          ctx.lineTo(-6, -5.5);
+          ctx.lineTo(-3, 0);
+          ctx.lineTo(-6, 5.5);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        }
+      }
     }
   }
 }
@@ -2243,5 +2336,20 @@ window.onload = function() {
   if (window.State && typeof State.init === 'function') State.init();
   if (window.Input && typeof Input.init === 'function') Input.init();
   if (window.Entities && typeof Entities.init === 'function') Entities.init();
+  if (window.QuestSystem && typeof QuestSystem.syncWorldEntities === 'function') {
+    QuestSystem.syncWorldEntities();
+    QuestSystem.updateTrackerPill();
+  }
+  window.addEventListener('beforeunload', () => {
+    if (window.State && typeof State.save === 'function') State.save();
+  });
+  if (window.DawEngine && typeof DawEngine.loadBeatFromUrl === 'function' && DawEngine.loadBeatFromUrl()) {
+    if (window.LowlifeDaw && typeof LowlifeDaw.open === 'function') {
+      setTimeout(() => {
+        LowlifeDaw.open();
+        if (window.State) State.showToast('LOADED SHARED BEAT LINK! 🎹🔗');
+      }, 250);
+    }
+  }
   gameLoop();
 };

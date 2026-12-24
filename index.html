@@ -4,6 +4,11 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>CLUB LOWLIFE // THE UNDERGROUND UNIVERSE</title>
+  <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#00f0ff">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="apple-touch-icon" href="assets/icon-clublowlife.svg">
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -72,23 +77,24 @@
   <!-- WELCOMING, STREAMLINED TOP HUD (Clean 2-Strip Layout for Casuals & Players) -->
   <header class="absolute top-0 left-0 right-0 z-30 px-2.5 py-1.5 bg-slate-950/88 border-b border-[#00f0ff]/30 backdrop-blur-md flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5">
     <!-- Row 1: Identity, Instant Music Broadcast Player & Casual Guide/Links CTA -->
-    <div class="flex items-center justify-between gap-2 w-full sm:w-auto">
-      <div class="flex items-center gap-1.5 min-w-0">
+    <div class="flex items-center justify-between gap-1.5 w-full sm:w-auto min-w-0">
+      <div class="flex items-center gap-1.5 min-w-0 shrink">
         <span class="w-2 h-2 rounded-full bg-emerald-400 shrink-0 shadow-[0_0_8px_#4ade80]"></span>
-        <span class="font-cyber font-bold tracking-wider text-xs sm:text-sm text-white shrink-0">CLUB LOWLIFE</span>
-        <span id="dimensionBadge" class="text-[8.5px] sm:text-[10px] bg-white/10 border border-[#00f0ff]/40 text-[#00f0ff] px-1.5 py-0.5 rounded font-cyber truncate max-w-[115px] sm:max-w-none">UNDERGROUND</span>
+        <span class="font-cyber font-bold tracking-wider text-[11px] sm:text-sm text-white shrink-0">CLUB LOWLIFE</span>
+        <span id="dimensionBadge" class="hidden sm:inline-block text-[10px] bg-white/10 border border-[#00f0ff]/40 text-[#00f0ff] px-1.5 py-0.5 rounded font-cyber truncate max-w-[180px]">UNDERGROUND</span>
       </div>
 
       <!-- Casual-Friendly Music Player Bar -->
-      <div class="flex items-center gap-1 bg-black/70 px-1.5 py-0.5 rounded-md border border-purple-500/40 shrink-0">
+      <div class="flex items-center gap-1 bg-black/70 px-1.5 py-0.5 rounded-md border border-purple-500/40 shrink-0 min-w-0">
         <button id="bgmToggleBtn" class="p-0.5 text-[#00f0ff] hover:text-white transition" title="Play / Pause Soundtrack" onclick="if(window.AudioEngine && typeof AudioEngine.toggleBgm === 'function') AudioEngine.toggleBgm();">
           <svg id="bgmPlayIcon" class="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
         </button>
+        <button id="sfxMuteBtn" class="px-1 text-[10px] text-neutral-300 hover:text-white transition" title="Mute / Unmute Sound Effects" onclick="if(window.AudioEngine && typeof AudioEngine.toggleSfxMute === 'function') AudioEngine.toggleSfxMute();">🔊</button>
         <div class="hidden lg:flex flex-col truncate max-w-[110px]">
           <span class="text-[7px] text-neutral-400 font-mono uppercase leading-tight">NOW PLAYING:</span>
           <span id="activeTrackName" class="text-[9px] font-bold text-white leading-tight truncate">"DANCING"</span>
         </div>
-        <select id="trackVersionSelect" onchange="if(window.AudioEngine && typeof AudioEngine.setTrackBgm === 'function') AudioEngine.setTrackBgm(this.value);" class="bg-transparent text-[9px] sm:text-[10px] text-[#00f0ff] rounded px-0.5 py-0.5 font-mono focus:outline-none max-w-[105px] sm:max-w-[165px]">
+        <select id="trackVersionSelect" onchange="if(window.AudioEngine && typeof AudioEngine.setTrackBgm === 'function') AudioEngine.setTrackBgm(this.value);" class="bg-transparent text-[9px] sm:text-[10px] text-[#00f0ff] rounded px-0.5 py-0.5 font-mono focus:outline-none max-w-[92px] sm:max-w-[165px]">
           <optgroup label="── DANCING ──">
             <option value="dancing_master">DANCING (8-Bit Master)</option>
             <option value="dancing_nes">DANCING (NES Version)</option>
@@ -169,6 +175,9 @@
         <button id="openDawBtn" onclick="if(window.LowlifeDaw) LowlifeDaw.open();" class="px-1.5 py-0.5 bg-lime-950/90 border border-lime-400/70 rounded text-[10px] sm:text-xs text-lime-300 font-cyber font-bold active:scale-95 transition" title="Open Lowlife Studio Mobile Beat DAW">
           🎹 DAW
         </button>
+        <button id="openQuestsBtn" onclick="if(window.QuestSystem) QuestSystem.openQuestLog('active');" class="px-1.5 py-0.5 bg-amber-950/90 border border-amber-400/70 rounded text-[10px] sm:text-xs text-amber-300 font-cyber font-bold active:scale-95 transition" title="Open 60 World Questlines">
+          📜 QUESTS
+        </button>
         <button id="crtToggleBtn" onclick="if(window.State && typeof State.toggleCrt === 'function') State.toggleCrt();" class="hidden md:inline-block px-1.5 py-0.5 bg-[#0e1117] border border-[#00f0ff]/60 rounded text-xs text-[#00f0ff] font-mono active:scale-95 transition" title="Toggle CRT Filter">
           CRT: ON
         </button>
@@ -179,6 +188,9 @@
   <!-- GAME CANVAS CONTAINER -->
   <main class="relative w-screen flex-1 flex items-center justify-center bg-[#101624] overflow-hidden">
     <canvas id="gameCanvas" class="w-full h-full block cursor-crosshair"></canvas>
+
+    <!-- Persistent Active Quest Tracker Pill -->
+    <div id="questTrackerPill" class="hidden"></div>
     
     <!-- Proximity Interaction Banner (Clear of Mobile Controls) -->
     <div id="interactionPrompt" class="hidden pointer-events-auto absolute bottom-44 sm:bottom-12 z-30 px-3.5 py-2 bg-black/95 border-2 border-[#a855f7] text-[#a855f7] rounded-lg shadow-[0_0_20px_rgba(168,85,247,0.6)] flex items-center gap-2 font-mono text-[11px] sm:text-sm backdrop-blur active:scale-95 transition cursor-pointer max-w-[92vw]">
@@ -342,6 +354,7 @@
         </div>
       </div>
       <p id="npcDialogueText" class="text-[11px] sm:text-xs text-neutral-200 leading-relaxed min-h-[42px]">Dialogue goes here...</p>
+      <div id="npcQuestContainer"></div>
       <div class="mt-3 flex justify-end">
         <button onclick="if(window.State && typeof State.closeModals === 'function') State.closeModals();" class="px-3.5 py-1.5 bg-[#00f0ff] text-black font-cyber font-bold text-xs rounded active:scale-95 transition">DISMISS [ESC]</button>
       </div>
@@ -572,6 +585,7 @@
           <h2 class="text-xs sm:text-sm font-cyber font-bold text-white uppercase tracking-wider">OFFICIAL LINK-IN-BIO & WORLD FIELD GUIDE</h2>
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
+          <button id="guideTouchScaleBtn" onclick="if(window.State && typeof State.toggleTouchScale === 'function') State.toggleTouchScale();" class="sm:hidden px-2 py-0.5 bg-neutral-900 border border-purple-500/40 text-purple-300 rounded text-[9px] font-mono">🎮 PAD: STD</button>
           <button id="guideCrtToggleBtn" onclick="if(window.State && typeof State.toggleCrt === 'function') State.toggleCrt();" class="px-2 py-0.5 bg-neutral-900 border border-[#00f0ff]/40 text-[#00f0ff] rounded text-[9px] font-mono hover:bg-neutral-800 transition">📺 CRT: ON</button>
           <button onclick="if(window.State && typeof State.closeModals === 'function') State.closeModals();" class="text-neutral-400 hover:text-white px-2 py-0.5 text-sm font-bold border border-neutral-800 rounded">✕</button>
         </div>
@@ -758,6 +772,12 @@
                 <button onclick="if(window.State) State.copyPlayerStatsFlex();" class="px-2.5 py-1.5 bg-purple-600 text-white font-cyber font-bold text-[10px] rounded active:scale-95 transition">
                   📋 COPY FLEX
                 </button>
+                <button onclick="if(window.State) State.exportSaveBackup();" class="px-2.5 py-1.5 bg-emerald-600 text-white font-cyber font-bold text-[10px] rounded active:scale-95 transition" title="Copy Save Backup Code">
+                  💾 BACKUP
+                </button>
+                <button onclick="if(window.State) State.importSaveBackup();" class="px-2.5 py-1.5 bg-neutral-800 border border-emerald-500/50 text-emerald-300 font-cyber font-bold text-[10px] rounded active:scale-95 transition" title="Restore Save Backup Code">
+                  📥 RESTORE
+                </button>
               </div>
             </div>
             <canvas id="idPassCanvas" class="w-full max-w-[300px] aspect-[600/780] rounded-lg border border-[#00f0ff]/50 shadow-[0_0_20px_rgba(0,240,255,0.2)] bg-black"></canvas>
@@ -769,10 +789,11 @@
               <span class="font-cyber font-bold text-amber-400 text-xs uppercase">🏆 SYNDICATE LEADERBOARDS</span>
               <span class="text-[9px] text-neutral-400">BEAT RIVALS IN ARCADE & WASTELAND</span>
             </div>
-            <div class="grid grid-cols-2 sm:grid-cols-4 gap-1 mb-2">
+            <div class="grid grid-cols-2 sm:grid-cols-5 gap-1 mb-2">
               <button id="lbTab_voidInvaders" onclick="renderLeaderboardsUI('voidInvaders')" class="py-1 px-1.5 rounded font-cyber font-bold text-[9px] bg-amber-500 text-black">🕹️ GALAGA</button>
               <button id="lbTab_gridRunner" onclick="renderLeaderboardsUI('gridRunner')" class="py-1 px-1.5 rounded font-cyber font-bold text-[9px] bg-neutral-900 text-neutral-300">👾 PAC-LOWLIFE</button>
               <button id="lbTab_lowlifeLeap" onclick="renderLeaderboardsUI('lowlifeLeap')" class="py-1 px-1.5 rounded font-cyber font-bold text-[9px] bg-neutral-900 text-neutral-300">🍄 SUPER LOWLIFE</button>
+              <button id="lbTab_rhythmFloor" onclick="renderLeaderboardsUI('rhythmFloor')" class="py-1 px-1.5 rounded font-cyber font-bold text-[9px] bg-neutral-900 text-neutral-300">💃 RHYTHM</button>
               <button id="lbTab_bossBounties" onclick="renderLeaderboardsUI('bossBounties')" class="py-1 px-1.5 rounded font-cyber font-bold text-[9px] bg-neutral-900 text-neutral-300">💀 BOSS KILLS</button>
             </div>
             <div id="leaderboardListContainer" class="space-y-1"></div>
@@ -780,6 +801,44 @@
         </div>
 
       </div>
+    </div>
+  </div>
+
+  <!-- RETROCADE DJ DECK MODAL -->
+  <div id="djDeckModal" class="hidden fixed inset-0 z-50 bg-black/95 backdrop-blur-md flex items-center justify-center p-2.5 sm:p-4">
+    <div class="w-full max-w-lg bg-[#0b0e16] border-2 border-pink-500 rounded-xl p-3 sm:p-4 flex flex-col gap-2.5 shadow-[0_0_32px_rgba(236,72,153,0.28)] max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between border-b border-neutral-800 pb-2">
+        <div>
+          <span class="text-[8px] font-mono text-pink-400 uppercase tracking-widest">RETROCADE NIRVANA // DJ BOOTH</span>
+          <h3 class="font-cyber font-bold text-white text-xs sm:text-sm">DJ LOWLIFE // LIVE STEM DECK</h3>
+        </div>
+        <button onclick="if(window.DjDeck) DjDeck.close();" class="text-neutral-400 hover:text-white px-2 py-0.5 text-sm font-bold border border-neutral-800 rounded">✕</button>
+      </div>
+      <div id="djDeckBody" class="space-y-2.5"></div>
+    </div>
+  </div>
+
+  <!-- 60-QUESTLINE WORLD TRACKER MODAL -->
+  <div id="questModal" class="hidden fixed inset-0 z-50 bg-black/95 backdrop-blur-md flex items-center justify-center p-2.5 sm:p-4">
+    <div class="w-full max-w-xl bg-[#0b0e16] border-2 border-amber-400 rounded-xl p-3 sm:p-4 flex flex-col gap-2 shadow-[0_0_32px_rgba(250,204,21,0.22)] max-h-[88vh]">
+      <div class="flex items-center justify-between border-b border-neutral-800 pb-2 shrink-0">
+        <div>
+          <span class="text-[8px] font-mono text-amber-300 uppercase tracking-widest">SYNDICATE OPERATIONS // 60 QUESTLINES</span>
+          <h3 class="font-cyber font-bold text-white text-xs sm:text-sm">WORLD QUEST LOG</h3>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="questClaimAllBtn" onclick="if(window.QuestSystem){QuestSystem.claimAllReady();QuestSystem.renderQuestLog('active');}" class="hidden px-2 py-0.5 rounded bg-amber-400 text-black font-cyber font-bold text-[9px] animate-pulse">📦 CLAIM ALL</button>
+          <span id="questLogSummary" class="text-[9px] font-mono text-[#00f0ff]">0/60 COMPLETED</span>
+          <button onclick="if(window.State) State.closeModals();" class="text-neutral-400 hover:text-white px-2 py-0.5 text-sm font-bold border border-neutral-800 rounded">✕</button>
+        </div>
+      </div>
+      <div class="flex gap-1 shrink-0">
+        <button id="qTab_active" onclick="if(window.QuestSystem) QuestSystem.renderQuestLog('active')" class="flex-1 py-1.5 rounded font-cyber font-bold text-[10px] bg-[#00f0ff] text-black">ACTIVE</button>
+        <button id="qTab_available" onclick="if(window.QuestSystem) QuestSystem.renderQuestLog('available')" class="flex-1 py-1.5 rounded font-cyber font-bold text-[10px] bg-neutral-900 text-neutral-300">AVAILABLE (60)</button>
+        <button id="qTab_completed" onclick="if(window.QuestSystem) QuestSystem.renderQuestLog('completed')" class="flex-1 py-1.5 rounded font-cyber font-bold text-[10px] bg-neutral-900 text-neutral-300">COMPLETED</button>
+      </div>
+      <div id="questDimFilterBar" class="flex flex-wrap gap-1 shrink-0"></div>
+      <div id="questLogBody" class="overflow-y-auto space-y-1.5 pr-1 flex-1"></div>
     </div>
   </div>
 
@@ -803,9 +862,12 @@
   <script src="js/arcade/voidInvaders.js"></script>
   <script src="js/arcade/gridRunner.js"></script>
   <script src="js/arcade/lowlifeLeap.js"></script>
+  <script src="js/arcade/rhythmFloor.js"></script>
   <script src="js/arcade/casino.js"></script>
+  <script src="js/world/quests.js"></script>
   <script src="js/studio/dawEngine.js"></script>
   <script src="js/studio/lowlifeDaw.js"></script>
+  <script src="js/studio/djDeck.js"></script>
   <script src="js/main.js"></script>
 
   <script>
@@ -983,7 +1045,7 @@
 
     function renderLeaderboardsUI(category = 'voidInvaders') {
       activeLeaderboardCategory = category;
-      ['voidInvaders', 'gridRunner', 'lowlifeLeap', 'bossBounties'].forEach(cat => {
+      ['voidInvaders', 'gridRunner', 'lowlifeLeap', 'rhythmFloor', 'bossBounties'].forEach(cat => {
         const btn = document.getElementById(`lbTab_${cat}`);
         if (btn) {
           btn.className = (cat === category)
