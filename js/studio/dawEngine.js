@@ -688,27 +688,44 @@ const DawEngine = {
   // =========================================================================
   // WEB AUDIO CONTEXT, BUFFERS & MASTER FX BUS (LIVE + OFFLINE)
   // =========================================================================
-  async ensureAudio() {
+  // Synchronous iOS/Android gesture unlock — MUST be called directly in tap/click handler
+  unlockSync() {
     try {
       if (!this.ctx) {
-        const AudioCtx = (typeof window !== 'undefined') ? (window.AudioContext || window.webkitAudioContext) : null;
-        if (!AudioCtx) return null;
-        this.ctx = new AudioCtx();
+        if (typeof window !== 'undefined' && window.AudioEngine && AudioEngine.ctx) {
+          this.ctx = AudioEngine.ctx;
+        } else {
+          const AudioCtx = (typeof window !== 'undefined') ? (window.AudioContext || window.webkitAudioContext) : null;
+          if (!AudioCtx) return null;
+          this.ctx = new AudioCtx();
+        }
+      }
+      if (!this.liveBus && this.ctx) {
         this.liveBus = this.buildMasterBus(this.ctx, this.ensureProject().fx, true);
       }
-      if (this.ctx.state === 'suspended') {
-        await this.ctx.resume();
+      if (this.ctx && this.ctx.state === 'suspended') {
+        this.ctx.resume().catch(() => {});
       }
-      // iOS Safari 1-sample unlock
       if (!this.iosUnlocked && this.ctx && typeof this.ctx.createBuffer === 'function') {
-        try {
-          const buf = this.ctx.createBuffer(1, 1, 22050);
-          const src = this.ctx.createBufferSource();
-          src.buffer = buf;
-          src.connect(this.ctx.destination);
-          src.start(0);
-          this.iosUnlocked = true;
-        } catch (_) {}
+        const buf = this.ctx.createBuffer(1, 1, 22050);
+        const src = this.ctx.createBufferSource();
+        src.buffer = buf;
+        src.connect(this.ctx.destination);
+        src.start(0);
+        this.iosUnlocked = true;
+      }
+      return this.ctx;
+    } catch (e) {
+      console.warn('DAW unlockSync error:', e);
+      return null;
+    }
+  },
+
+  async ensureAudio() {
+    try {
+      this.unlockSync();
+      if (this.ctx && this.ctx.state === 'suspended') {
+        await this.ctx.resume();
       }
       this.applyFxState();
       return this.ctx;
@@ -1217,6 +1234,7 @@ const DawEngine = {
   },
 
   async audition(channelIdx, midiNote = null, durationSec = 0.25) {
+    this.unlockSync();
     const ctx = await this.ensureAudio();
     if (!ctx || !this.liveBus) return;
     const ch = this.ensureProject().channels[channelIdx];
@@ -1313,18 +1331,20 @@ const DawEngine = {
     });
   },
 
-  async start() {
-    const ctx = await this.ensureAudio();
+  start() {
+    const ctx = this.unlockSync();
     if (!ctx) return false;
     if (this.isPlaying) return true;
 
+    this.applyFxState();
     this.isPlaying = true;
     this.currentStep = 0;
     this.currentBar = 0;
     this.visualQueue = [];
-    this.nextNoteTime = ctx.currentTime + 0.04;
+    this.nextNoteTime = ctx.currentTime + 0.02;
 
     if (this.schedulerTimer) clearInterval(this.schedulerTimer);
+    this._schedulerTick();
     this.schedulerTimer = setInterval(() => this._schedulerTick(), this.lookaheadMs);
     return true;
   },
@@ -1345,7 +1365,6 @@ const DawEngine = {
     if (!this.isPlaying || !this.ctx) return;
     if (this.ctx.state === 'suspended') {
       this.ctx.resume().catch(() => {});
-      return;
     }
 
     const stepDur = this.getStepDurationSec();

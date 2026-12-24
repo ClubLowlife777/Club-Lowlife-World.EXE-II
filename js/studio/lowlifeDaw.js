@@ -127,13 +127,14 @@ const LowlifeDaw = {
   // =========================================================================
   // TRANSPORT, PRESETS, SAVE & WAV EXPORT
   // =========================================================================
-  async togglePlay() {
+  togglePlay() {
     if (!window.DawEngine) return;
+    DawEngine.unlockSync();
     if (DawEngine.isPlaying) {
       this.stopPlay();
     } else {
-      const ok = await DawEngine.start();
-      if (!ok && window.State) State.showToast('TAP AGAIN TO ENABLE AUDIO');
+      const ok = DawEngine.start();
+      if (!ok && window.State) State.showToast('TAP PLAY AGAIN TO ENABLE AUDIO');
       this.renderTransport();
     }
   },
@@ -363,22 +364,42 @@ const LowlifeDaw = {
     const playing = DawEngine.isPlaying;
 
     mount.innerHTML = `
-      <div class="flex flex-wrap items-center justify-between gap-1.5 w-full">
-        <!-- Brand + Playhead Meter -->
-        <div class="flex items-center gap-2 min-w-0">
-          <div class="leading-tight min-w-0">
-            <div class="text-[8px] font-mono text-lime-400 tracking-widest uppercase">CLUB LOWLIFE // MOBILE DAW</div>
-            <button onclick="LowlifeDaw.renameBeat()" class="text-xs sm:text-sm font-cyber font-bold text-white truncate hover:text-lime-300 text-left" title="Tap to Rename Beat">${this.escapeHtml(p.name || 'LOWLIFE STUDIO')} ✏️</button>
-          </div>
-          <canvas id="dawMeterCanvas" width="68" height="22" class="hidden sm:block rounded bg-black border border-neutral-800"></canvas>
+      <!-- Row 1: Beat Title + Always-Pinned EXIT Button -->
+      <div class="flex items-center justify-between gap-1.5 w-full">
+        <div class="flex items-center gap-1.5 min-w-0 flex-1">
+          <button onclick="LowlifeDaw.renameBeat()" class="text-[11px] sm:text-sm font-cyber font-bold text-lime-300 truncate hover:text-white text-left" title="Tap to Rename Beat">${this.escapeHtml(p.name || 'LOWLIFE STUDIO')} ✏️</button>
+          <canvas id="dawMeterCanvas" width="60" height="18" class="hidden sm:block rounded bg-black border border-neutral-800 shrink-0"></canvas>
         </div>
 
-        <!-- Preset + Slots + Undo + Share + Save + Export + Exit -->
-        <div class="flex items-center gap-1 flex-wrap justify-end">
-          <select id="dawSlotSelect" onchange="LowlifeDaw.switchSlot(this.value)" class="bg-neutral-900 border border-neutral-700 text-amber-300 text-[9px] font-mono rounded px-1 py-1" title="Beat Save Slots">
+        <div class="flex items-center gap-1 shrink-0">
+          <button onclick="LowlifeDaw.undoEdit()" class="px-1.5 py-1 rounded bg-neutral-800 border border-neutral-600 text-neutral-200 font-cyber font-bold text-[9px] active:scale-95" title="Undo">↩️</button>
+          <button onclick="LowlifeDaw.shareBeatLink()" class="px-1.5 py-1 rounded bg-neutral-800 border border-purple-500/50 text-purple-300 font-cyber font-bold text-[9px] active:scale-95" title="Share">🔗</button>
+          <button onclick="LowlifeDaw.saveBeat()" class="px-1.5 py-1 rounded bg-neutral-800 border border-cyan-500/50 text-cyan-300 font-cyber font-bold text-[9px] active:scale-95" title="Save">💾</button>
+          <button onclick="LowlifeDaw.exportWavBeat()" ${this._exportBusy ? 'disabled' : ''} class="px-1.5 py-1 rounded bg-gradient-to-r from-cyan-400 to-lime-400 text-black font-cyber font-bold text-[9px] active:scale-95" title="Export .WAV">${this._exportBusy ? '⏳' : 'WAV'}</button>
+          <button onclick="LowlifeDaw.close()" class="px-2 py-1 rounded bg-rose-950/90 border border-rose-500/70 text-rose-200 hover:bg-rose-600 hover:text-white font-cyber font-bold text-[9.5px] active:scale-95 shrink-0">✕ EXIT</button>
+        </div>
+      </div>
+
+      <!-- Row 2: Transport + BPM + Pattern + Presets/Slots -->
+      <div class="flex flex-wrap items-center justify-between gap-1 w-full mt-1.5 pt-1.5 border-t border-neutral-800/80">
+        <div class="flex items-center gap-1 shrink-0">
+          <button onclick="LowlifeDaw.togglePlay()" class="px-2.5 py-1 rounded font-cyber font-bold text-[10px] active:scale-95 transition ${playing ? 'bg-rose-600 text-white' : 'bg-lime-400 text-black'}">${playing ? '■ STOP' : '▶ PLAY'}</button>
+          <button onclick="LowlifeDaw.toggleRec()" class="px-1.5 py-1 rounded font-cyber font-bold text-[9.5px] active:scale-95 transition ${this.isRecording ? 'bg-red-600 text-white animate-pulse' : 'bg-neutral-900 border border-red-500/40 text-red-400'}" title="Live Record">●</button>
+          <button onclick="LowlifeDaw.toggleMode()" class="px-1.5 py-1 rounded font-cyber font-bold text-[9px] active:scale-95 transition ${DawEngine.mode === 'song' ? 'bg-purple-500 text-white' : 'bg-neutral-900 border border-cyan-500/40 text-cyan-300'}">${DawEngine.mode === 'song' ? 'SONG' : 'PAT'}</button>
+        </div>
+
+        <div class="flex items-center gap-0.5 bg-black/70 border border-neutral-800 rounded px-1 py-0.5 font-mono shrink-0">
+          <button onclick="LowlifeDaw.setBpm(${p.bpm - 2})" class="w-5 h-5 rounded bg-neutral-800 text-white text-[9.5px] font-bold active:bg-lime-400 active:text-black">-</button>
+          <span class="text-[9.5px] font-bold text-lime-300 px-1 text-center">${Math.round(p.bpm)}</span>
+          <button onclick="LowlifeDaw.setBpm(${p.bpm + 2})" class="w-5 h-5 rounded bg-neutral-800 text-white text-[9.5px] font-bold active:bg-lime-400 active:text-black">+</button>
+          <button onclick="LowlifeDaw.tapTempo()" class="px-1 h-5 rounded bg-neutral-800 text-cyan-300 text-[8px] font-cyber font-bold">TAP</button>
+        </div>
+
+        <div class="flex items-center gap-1 shrink-0">
+          <select id="dawSlotSelect" onchange="LowlifeDaw.switchSlot(this.value)" class="bg-neutral-900 border border-neutral-700 text-amber-300 text-[9px] font-mono rounded px-1 py-0.5" title="Save Slot">
             ${[0, 1, 2, 3].map(s => `<option value="${s}" ${DawEngine.activeSlot === s ? 'selected' : ''}>S${s + 1}</option>`).join('')}
           </select>
-          <select id="dawPresetSelect" onchange="LowlifeDaw.loadPreset(this.value)" class="bg-neutral-900 border border-neutral-700 text-[#00f0ff] text-[9px] sm:text-[10px] font-mono rounded px-1 py-1 max-w-[100px] sm:max-w-[138px]">
+          <select id="dawPresetSelect" onchange="LowlifeDaw.loadPreset(this.value)" class="bg-neutral-900 border border-neutral-700 text-[#00f0ff] text-[9px] font-mono rounded px-1 py-0.5 max-w-[105px] sm:max-w-[140px]">
             <optgroup label="── OFFICIAL REMIX PACK ──">
               <option value="dancing_remix" ${DawEngine._activePresetId === 'dancing_remix' ? 'selected' : ''}>DANCING REMIX</option>
               <option value="777_remix" ${DawEngine._activePresetId === '777_remix' ? 'selected' : ''}>777 HIGHS REMIX</option>
@@ -391,36 +412,15 @@ const LowlifeDaw = {
               <option value="blank" ${DawEngine._activePresetId === 'blank' ? 'selected' : ''}>BLANK CANVAS</option>
             </optgroup>
           </select>
-          <button onclick="LowlifeDaw.undoEdit()" class="px-2 py-1 rounded bg-neutral-800 border border-neutral-600 text-neutral-200 font-cyber font-bold text-[9.5px] active:scale-95 transition" title="Undo Last Edit">↩️</button>
-          <button onclick="LowlifeDaw.shareBeatLink()" class="px-2 py-1 rounded bg-neutral-800 border border-purple-500/50 text-purple-300 font-cyber font-bold text-[9.5px] active:scale-95 transition" title="Copy Shareable Beat Link">🔗</button>
-          <button onclick="LowlifeDaw.saveBeat()" class="px-2 py-1 rounded bg-neutral-800 border border-cyan-500/50 text-cyan-300 font-cyber font-bold text-[9.5px] active:scale-95 transition" title="Save Beat Locally">💾</button>
-          <button onclick="LowlifeDaw.exportWavBeat()" ${this._exportBusy ? 'disabled' : ''} class="px-2 py-1 rounded bg-gradient-to-r from-cyan-400 to-lime-400 text-black font-cyber font-bold text-[9.5px] active:scale-95 transition" title="Export Real .WAV Audio">${this._exportBusy ? '⏳...' : '⬇️ WAV'}</button>
-          <button onclick="LowlifeDaw.close()" class="px-2 py-1 rounded bg-neutral-900 border border-neutral-700 text-neutral-300 hover:text-white font-cyber font-bold text-[10px] active:scale-95 transition">✕</button>
-        </div>
-      </div>
-
-      <!-- Row 2: Core Transport, BPM & Pattern Switcher -->
-      <div class="flex flex-wrap items-center justify-between gap-1.5 w-full mt-1.5 pt-1.5 border-t border-neutral-800/80">
-        <div class="flex items-center gap-1">
-          <button onclick="LowlifeDaw.togglePlay()" class="px-2.5 py-1 rounded font-cyber font-bold text-[10px] sm:text-xs active:scale-95 transition ${playing ? 'bg-rose-600 text-white shadow-[0_0_12px_rgba(225,29,72,0.5)]' : 'bg-lime-400 text-black shadow-[0_0_12px_rgba(163,230,53,0.45)]'}">${playing ? '■ STOP' : '▶ PLAY'}</button>
-          <button onclick="LowlifeDaw.toggleRec()" class="px-2 py-1 rounded font-cyber font-bold text-[10px] active:scale-95 transition ${this.isRecording ? 'bg-red-600 text-white animate-pulse' : 'bg-neutral-900 border border-red-500/40 text-red-400'}" title="Toggle Live Quantized Recording">● REC</button>
-          <button onclick="LowlifeDaw.toggleMode()" class="px-2 py-1 rounded font-cyber font-bold text-[9.5px] active:scale-95 transition ${DawEngine.mode === 'song' ? 'bg-purple-500 text-white' : 'bg-neutral-900 border border-cyan-500/40 text-cyan-300'}" title="Switch Pattern Loop vs Song Arrangement">${DawEngine.mode === 'song' ? 'SONG' : 'PAT'}</button>
         </div>
 
-        <div class="flex items-center gap-1 bg-black/70 border border-neutral-800 rounded px-1 py-0.5 font-mono">
-          <button onclick="LowlifeDaw.setBpm(${p.bpm - 2})" class="w-5 h-5 rounded bg-neutral-800 text-white text-[10px] font-bold active:bg-lime-400 active:text-black">-</button>
-          <span class="text-[10px] sm:text-[11px] font-bold text-lime-300 px-1 min-w-[46px] text-center">${Math.round(p.bpm)} <span class="text-[8px] text-neutral-400">BPM</span></span>
-          <button onclick="LowlifeDaw.setBpm(${p.bpm + 2})" class="w-5 h-5 rounded bg-neutral-800 text-white text-[10px] font-bold active:bg-lime-400 active:text-black">+</button>
-          <button onclick="LowlifeDaw.tapTempo()" class="px-1.5 h-5 rounded bg-neutral-800 text-cyan-300 text-[8.5px] font-cyber font-bold active:scale-95">TAP</button>
-        </div>
-
-        <div class="flex items-center gap-1">
+        <div class="flex items-center gap-0.5 shrink-0">
           ${[0, 1, 2, 3].map(idx => {
             const on = idx === DawEngine.activePattern;
             const col = DawEngine.PATTERN_COLORS[idx];
-            return `<button onclick="LowlifeDaw.selectPattern(${idx})" class="w-7 h-6 rounded font-cyber font-bold text-[10px] active:scale-95 transition" style="${on ? `background:${col};color:#05080f;box-shadow:0 0 8px ${col};` : `background:#111622;color:${col};border:1px solid ${col}55;`}">P${idx + 1}</button>`;
+            return `<button onclick="LowlifeDaw.selectPattern(${idx})" class="w-6 h-5 rounded font-cyber font-bold text-[9px] active:scale-95 transition" style="${on ? `background:${col};color:#05080f;` : `background:#111622;color:${col};border:1px solid ${col}55;`}">P${idx + 1}</button>`;
           }).join('')}
-          <button onclick="LowlifeDaw.copyPatternToNext()" class="px-1.5 h-6 rounded bg-neutral-900 border border-neutral-700 text-neutral-300 font-cyber text-[8.5px] font-bold active:scale-95" title="Copy Current Pattern to Next">COPY</button>
+          <button onclick="LowlifeDaw.copyPatternToNext()" class="px-1 h-5 rounded bg-neutral-900 border border-neutral-700 text-neutral-300 font-cyber text-[8px] font-bold" title="Copy Pattern">CP</button>
         </div>
       </div>
     `;
@@ -444,18 +444,17 @@ const LowlifeDaw = {
     const pat = p.patterns[DawEngine.activePattern];
 
     const quickTools = `
-      <div class="flex flex-wrap items-center justify-between gap-2 p-2 rounded-lg bg-black/70 border border-neutral-800 mb-2 font-mono text-[9.5px]">
-        <div class="flex items-center gap-1 flex-wrap">
-          <span class="text-neutral-400 mr-1">CH ${this.selectedChannel + 1}:</span>
-          <button onclick="LowlifeDaw.fillChannel(2)" class="px-2 py-1 rounded bg-neutral-800 text-lime-300 font-cyber font-bold active:scale-95">2-STEP</button>
-          <button onclick="LowlifeDaw.fillChannel(4)" class="px-2 py-1 rounded bg-neutral-800 text-cyan-300 font-cyber font-bold active:scale-95">4-STEP</button>
-          <button onclick="LowlifeDaw.clearChannel()" class="px-2 py-1 rounded bg-neutral-800 text-rose-300 font-cyber font-bold active:scale-95">CLR CH</button>
-          <button onclick="LowlifeDaw.clearPattern()" class="px-2 py-1 rounded bg-rose-950/60 border border-rose-500/40 text-rose-300 font-cyber font-bold active:scale-95">CLR P${DawEngine.activePattern + 1}</button>
+      <div class="flex items-center justify-between gap-1.5 px-2 py-1.5 rounded-lg bg-black/70 border border-neutral-800 mb-1.5 font-mono text-[9px]">
+        <div class="flex items-center gap-1">
+          <button onclick="LowlifeDaw.fillChannel(2)" class="px-1.5 py-0.5 rounded bg-neutral-800 text-lime-300 font-cyber font-bold">2-ST</button>
+          <button onclick="LowlifeDaw.fillChannel(4)" class="px-1.5 py-0.5 rounded bg-neutral-800 text-cyan-300 font-cyber font-bold">4-ST</button>
+          <button onclick="LowlifeDaw.clearChannel()" class="px-1.5 py-0.5 rounded bg-neutral-800 text-rose-300 font-cyber font-bold">CLR</button>
+          <button onclick="LowlifeDaw.clearPattern()" class="px-1.5 py-0.5 rounded bg-rose-950/60 border border-rose-500/40 text-rose-300 font-cyber font-bold">CLR P${DawEngine.activePattern + 1}</button>
         </div>
-        <div class="flex items-center gap-1.5 min-w-[130px]">
-          <span class="text-neutral-400">SWING</span>
-          <input type="range" min="0" max="50" value="${p.swing}" class="daw-slider w-20" oninput="LowlifeDaw.setSwing(this.value)">
-          <span id="dawSwingVal" class="text-lime-300 font-bold w-7 text-right">${Math.round(p.swing)}%</span>
+        <div class="flex items-center gap-1">
+          <span class="text-neutral-400">SWG</span>
+          <input type="range" min="0" max="50" value="${p.swing}" class="daw-slider w-16" oninput="LowlifeDaw.setSwing(this.value)">
+          <span id="dawSwingVal" class="text-lime-300 font-bold w-6 text-right">${Math.round(p.swing)}%</span>
         </div>
       </div>
     `;
@@ -467,8 +466,9 @@ const LowlifeDaw = {
       const noteCount = pat.notes[cIdx] ? pat.notes[cIdx].length : 0;
       const stepsHtml = pat.steps[cIdx].map((val, sIdx) => {
         const beatGroup = Math.floor(sIdx / 4) % 2 === 0 ? 'beat-a' : 'beat-b';
+        const beatGap = (sIdx % 8 === 4) ? 'beat-gap' : '';
         const onClass = val > 0 ? 'step-on' : '';
-        return `<button type="button" data-ch="${cIdx}" data-step="${sIdx}" style="--step-color:${ch.color};" class="daw-step-btn ${beatGroup} ${onClass}" aria-label="${this.escapeHtml(ch.name)} step ${sIdx + 1}"><span class="daw-step-num">${sIdx + 1}</span></button>`;
+        return `<button type="button" data-ch="${cIdx}" data-step="${sIdx}" style="--step-color:${ch.color};" class="daw-step-btn ${beatGroup} ${beatGap} ${onClass}" aria-label="${this.escapeHtml(ch.name)} step ${sIdx + 1}"><span class="daw-step-num">${sIdx + 1}</span></button>`;
       }).join('');
 
       return `
@@ -490,38 +490,23 @@ const LowlifeDaw = {
       `;
     }).join('');
 
-    ws.innerHTML = `<div class="daw-scroll-y space-y-1.5 pb-4">${quickTools}${rows}</div>`;
+    ws.innerHTML = `<div class="space-y-1.5 pb-4">${quickTools}${rows}</div>`;
     this._bindRackPaintHandlers(ws);
   },
 
   _bindRackPaintHandlers(ws) {
     ws.querySelectorAll('.daw-step-btn').forEach(btn => {
-      btn.addEventListener('pointerdown', (e) => {
-        e.preventDefault();
+      btn.addEventListener('click', () => {
         const ch = Number(btn.dataset.ch);
         const step = Number(btn.dataset.step);
         const pat = DawEngine.ensureProject().patterns[DawEngine.activePattern];
         const cur = pat.steps[ch][step] > 0;
         const nextVal = cur ? 0 : 0.92;
         DawEngine.pushUndo();
-        this._isPainting = true;
-        this._paintValue = nextVal;
-        this._paintChannel = ch;
         this.selectedChannel = ch;
         this._setStepValue(ch, step, nextVal, btn);
         if (nextVal > 0) DawEngine.audition(ch);
       });
-    });
-
-    ws.addEventListener('pointermove', (e) => {
-      if (!this._isPainting || this._paintChannel < 0) return;
-      const el = document.elementFromPoint(e.clientX, e.clientY);
-      if (!el || !el.classList || !el.classList.contains('daw-step-btn')) return;
-      const ch = Number(el.dataset.ch);
-      const step = Number(el.dataset.step);
-      if (ch === this._paintChannel) {
-        this._setStepValue(ch, step, this._paintValue, el);
-      }
     });
   },
 
@@ -656,7 +641,7 @@ const LowlifeDaw = {
     });
     gridHtml += `</div>`;
 
-    ws.innerHTML = `${toolbar}<div class="daw-scroll overflow-auto rounded-lg border border-neutral-800 max-h-[64vh] bg-black">${gridHtml}</div>`;
+    ws.innerHTML = `<div class="flex flex-col h-full gap-1.5">${toolbar}<div class="daw-scroll flex-1 min-h-0 overflow-auto rounded-lg border border-neutral-800 bg-black">${gridHtml}</div></div>`;
   },
 
   togglePianoNote(midi, step) {
@@ -706,18 +691,18 @@ const LowlifeDaw = {
   renderPads(ws) {
     const p = DawEngine.ensureProject();
     const melCh = p.channels[this.selectedChannel];
-    const keys = DawEngine.getScaleNotes(p.rootNote, this.pianoScaleLock ? p.scale : 'chromatic', this.pianoOctave, this.pianoOctave + 1).reverse();
+    const keys = DawEngine.getScaleNotes(p.rootNote, this.pianoScaleLock ? p.scale : 'chromatic', this.pianoOctave, this.pianoOctave).reverse();
 
     const padsHtml = p.channels.map((ch, idx) => {
       const customName = DawEngine.customSampleNames[idx];
       return `
-        <button type="button" data-pad="${idx}" style="--pad-color:${ch.color};" class="daw-pad daw-touch-pad p-2 flex flex-col items-start justify-between text-left">
+        <button type="button" data-pad="${idx}" style="--pad-color:${ch.color};" class="daw-pad daw-touch-pad p-1.5 flex flex-col items-start justify-between text-left">
           <div class="flex items-center justify-between w-full">
-            <span class="text-[8.5px] font-mono text-neutral-400">PAD ${idx + 1}</span>
-            <span class="w-2 h-2 rounded-full" style="background:${ch.color};"></span>
+            <span class="text-[8px] font-mono text-neutral-400">${idx + 1}</span>
+            <span class="w-1.5 h-1.5 rounded-full" style="background:${ch.color};"></span>
           </div>
-          <div class="font-cyber font-bold text-[11px] sm:text-xs text-white leading-tight">${this.escapeHtml(ch.name)}</div>
-          <div class="text-[8.5px] font-mono text-neutral-400 truncate w-full">${customName ? `📂 ${this.escapeHtml(customName)}` : DawEngine.getInstrumentMeta(ch.instrument).name}</div>
+          <div class="font-cyber font-bold text-[9.5px] sm:text-xs text-white leading-tight truncate w-full">${this.escapeHtml(ch.name)}</div>
+          <div class="text-[7.5px] font-mono text-neutral-400 truncate w-full">${customName ? `📂${this.escapeHtml(customName)}` : DawEngine.getInstrumentMeta(ch.instrument).short}</div>
         </button>
       `;
     }).join('');
@@ -749,14 +734,14 @@ const LowlifeDaw = {
     }).join('');
 
     ws.innerHTML = `
-      <div class="daw-scroll-y space-y-2.5 pb-4">
-        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">${padsHtml}</div>
+      <div class="daw-scroll-y space-y-2 pb-3">
+        <div class="grid grid-cols-4 gap-1.5">${padsHtml}</div>
         ${repeatBar}
-        <div class="daw-scroll overflow-x-auto rounded-lg border border-neutral-800 bg-black p-1">
-          <div class="flex gap-1 min-w-[360px]">${kbdHtml}</div>
+        <div class="rounded-lg border border-neutral-800 bg-black p-1">
+          <div class="flex gap-1 w-full">${kbdHtml}</div>
         </div>
         <div class="text-center text-[9px] font-mono text-neutral-400">
-          ${this.isRecording ? '<span class="text-red-400 font-bold">● RECORDING LIVE</span> — Taps quantize into Pattern P' + (DawEngine.activePattern + 1) : 'TIP: Toggle <span class="text-red-400 font-bold">● REC</span> + <span class="text-lime-400 font-bold">▶ PLAY</span> to live-record drums & melodies!'}
+          ${this.isRecording ? '<span class="text-red-400 font-bold">● RECORDING LIVE</span> — Taps quantize into P' + (DawEngine.activePattern + 1) : 'TIP: Toggle <span class="text-red-400 font-bold">●</span> + <span class="text-lime-400 font-bold">▶</span> to live-record drums & melodies!'}
         </div>
       </div>
     `;
@@ -965,7 +950,13 @@ const LowlifeDaw = {
       `;
     }).join('');
 
-    ws.innerHTML = `<div class="daw-scroll-y space-y-2.5 pb-4">${fxRack}<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">${strips}</div></div>`;
+    const mixerNav = `
+      <div class="flex items-center justify-between gap-2 p-2 rounded-lg bg-black/80 border border-neutral-800">
+        <button onclick="LowlifeDaw.setTab('rack')" class="px-2.5 py-1 rounded bg-neutral-800 border border-lime-400/50 text-lime-300 font-cyber font-bold text-[10px] active:scale-95">◀ BACK TO RACK</button>
+        <button onclick="LowlifeDaw.close()" class="px-2.5 py-1 rounded bg-rose-950/90 border border-rose-500/70 text-rose-200 font-cyber font-bold text-[10px] active:scale-95">✕ EXIT DAW</button>
+      </div>
+    `;
+    ws.innerHTML = `<div class="space-y-2 pb-4">${mixerNav}${fxRack}<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">${strips}</div></div>`;
   },
 
   setFx(key, value) {
