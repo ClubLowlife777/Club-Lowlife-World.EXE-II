@@ -550,6 +550,8 @@ const Entities = {
       if (npc.poise <= 0) {
         npc.staggerTimer = npc.tier === 'boss' ? 75 : 105;
         npc.poise = npc.maxPoise;
+        npc.windupTimer = 0;
+        npc.windupType = null;
         if (window.AudioEngine && typeof AudioEngine.playImpactSfx === 'function') {
           AudioEngine.playImpactSfx('guard_break');
         }
@@ -603,6 +605,8 @@ const Entities = {
         npc.hitFlash = 10;
         npc.staggerTimer = 0;
         npc.poise = npc.maxPoise;
+        npc.windupTimer = 0;
+        npc.windupType = null;
         npc.coat = npc.phase === 2 ? '#e879f9' : '#facc15';
         npc.visor = npc.phase === 2 ? '#00f0ff' : '#ff003c';
         const roman = npc.phase === 2 ? 'II' : 'III';
@@ -638,6 +642,8 @@ const Entities = {
       }
 
       npc.alive = false;
+      npc.windupTimer = 0;
+      npc.windupType = null;
       if (window.Combat) {
         const deathCx = npc.x + npc.width / 2;
         const deathCy = npc.y + npc.height / 2;
@@ -891,6 +897,8 @@ const Entities = {
     if (this.trainingDummies) {
       this.trainingDummies.forEach(td => {
         if (td.hitFlash > 0) td.hitFlash--;
+        if (td.hitSquash > 0.01) td.hitSquash *= 0.78;
+        else td.hitSquash = 0;
       });
     }
 
@@ -1113,10 +1121,18 @@ const Entities = {
 
       if (playerInSafeZone && n.state === 'aggro') {
         n.state = 'peaceful';
+        n.windupTimer = 0;
+        n.windupType = null;
       }
 
       const kbSpeed = Math.hypot(n.knockbackVx || 0, n.knockbackVy || 0);
       if (kbSpeed > 0.18) {
+        if (kbSpeed >= 4.5 && n.tier !== 'boss' && n.windupTimer > 0) {
+          n.windupTimer = 0;
+          n.windupType = null;
+          n.attackCooldown = Math.max(n.attackCooldown || 0, 20);
+        }
+        n.isMovingNow = false;
         const testX = { x: n.x + n.knockbackVx, y: n.y, width: n.width, height: n.height };
         let hitX = false;
         for (let o of obstacles) {
@@ -1201,6 +1217,9 @@ const Entities = {
       // Guard-Break Stagger Pause (enemy is dazed & cannot act)
       if (n.staggerTimer > 0) {
         n.staggerTimer--;
+        n.windupTimer = 0;
+        n.windupType = null;
+        n.isMovingNow = false;
         return;
       }
 
@@ -1212,115 +1231,223 @@ const Entities = {
         n.aggroTimer--;
         if (n.aggroTimer <= 0 && dist > 620) n.state = 'peaceful';
 
-        const angle = Math.atan2(p.y - n.y, p.x - n.x);
+        const ncx = n.x + n.width / 2;
+        const ncy = n.y + n.height / 2;
+        const pcx = p.x + p.width / 2;
+        const pcy = p.y + p.height / 2;
+        const angle = Math.atan2(pcy - ncy, pcx - ncx);
         let vx = Math.cos(angle) * n.speed;
         let vy = Math.sin(angle) * n.speed;
         const bossMarkDmgMult = n.dmgMult || 1.0;
+        const scaledBossProjDmg = Math.round(24 * enemyDmgScale * bossMarkDmgMult);
 
-        if (n.tier === 'boss') {
-          const scaledBossProjDmg = Math.round(24 * enemyDmgScale * bossMarkDmgMult);
+        const aimAng = (n.windupTimer > 0 && typeof n.windupAngle === 'number') ? n.windupAngle : angle;
+        n.facing = Math.abs(Math.cos(aimAng)) >= Math.abs(Math.sin(aimAng))
+          ? (Math.cos(aimAng) >= 0 ? 'right' : 'left')
+          : (Math.sin(aimAng) >= 0 ? 'down' : 'up');
+        n.isMovingNow = !(n.windupTimer > 0);
 
-          // Signature Boss Special Attacks (Only when visible on player screen)
-          if (onScreen && dist < 500 && n.specialCooldown <= 0) {
-            if (n.id === 'boss_creator') {
-              const ph = n.phase || 1;
-              n.specialCooldown = ph === 3 ? 115 : (ph === 2 ? 145 : 175);
-              // PHASE 1 PATTERN: Celestial Orbital Halo Strikes
-              if (window.Combat && typeof Combat.spawnBossTelegraph === 'function') {
-                Combat.spawnBossTelegraph(n, p.x + p.width / 2, p.y + p.height / 2, scaledBossProjDmg);
+        // Active Attack Wind-Up Tick & Execution
+        if (n.windupTimer > 0) {
+          vx *= 0.25;
+          vy *= 0.25;
+          const wPct = 1 - (n.windupTimer / (n.windupMax || 16));
+          if (wPct < 0.5) n.windupAngle = angle;
+          n.windupTimer--;
+
+          if (n.windupTimer <= 0) {
+            const wType = n.windupType;
+            const wAng = typeof n.windupAngle === 'number' ? n.windupAngle : angle;
+            const wDmg = n.windupDamage || 14;
+            const wRad = n.windupRadius || 48;
+            n.windupType = null;
+            n.windupTimer = 0;
+
+            if (wType === 'melee') {
+              n.attackCooldown = 44;
+              vx = Math.cos(wAng) * n.speed * 2.4;
+              vy = Math.sin(wAng) * n.speed * 2.4;
+              if (onScreen && window.AudioEngine && typeof AudioEngine.playSfx === 'function') AudioEngine.playSfx('slash');
+              if (window.Combat && Combat.meleeSlashes) {
+                Combat.meleeSlashes.push({
+                  x: ncx + Math.cos(wAng) * 16,
+                  y: ncy + Math.sin(wAng) * 16,
+                  originX: ncx,
+                  originY: ncy,
+                  dir: n.facing || 'down',
+                  angle: wAng,
+                  type: 'crescent_sweep',
+                  color: '#ff003c',
+                  secondaryColor: '#f97316',
+                  radius: wRad,
+                  life: 10,
+                  maxLife: 10,
+                  damage: wDmg,
+                  isEnemySlash: true
+                });
               }
-              // PHASE 2+ STACKED PATTERN: 10-Way Euphoric Spiral Nova + Astral Blitz Lunge
-              if (ph >= 2 && window.Combat && Combat.enemyProjectiles) {
-                vx *= 2.4;
-                vy *= 2.4;
-                for (let k = 0; k < 10; k++) {
-                  const a = (Math.PI * 2 * k) / 10 + (Date.now() * 0.003);
+              if (Math.hypot(pcx - (ncx + Math.cos(wAng) * 10), pcy - (ncy + Math.sin(wAng) * 10)) <= wRad) {
+                this.damagePlayer(wDmg, n.facing || 'down');
+              }
+            } else if (wType === 'ranged') {
+              n.attackCooldown = 62;
+              if (onScreen && window.AudioEngine && typeof AudioEngine.playSfx === 'function') AudioEngine.playSfx('laser');
+              if (window.Combat) {
+                if (Combat.muzzleFlashes) {
+                  Combat.muzzleFlashes.push({
+                    x: ncx + Math.cos(wAng) * 16, y: ncy + Math.sin(wAng) * 16,
+                    angle: wAng, color: n.visor || '#ff003c', radius: 11, life: 5, maxLife: 5
+                  });
+                }
+                if (Combat.enemyProjectiles) {
                   Combat.enemyProjectiles.push({
-                    x: n.x + n.width / 2, y: n.y + n.height / 2,
-                    vx: Math.cos(a) * 7.2, vy: Math.sin(a) * 7.2,
-                    radius: 7, color: '#ec4899', damage: scaledBossProjDmg, life: 78
+                    x: ncx, y: ncy,
+                    vx: Math.cos(wAng) * 7.2, vy: Math.sin(wAng) * 7.2,
+                    radius: 5, color: n.visor || '#ff003c', damage: wDmg, life: 55
                   });
                 }
               }
-              // PHASE 3 STACKED PATTERN: Twin Crossing Railgun Choir Beams + Ring Nova
-              if (ph >= 3 && window.Combat && Combat.telegraphs) {
-                if (window.AudioEngine && typeof AudioEngine.playSfx === 'function') AudioEngine.playSfx('boss_warn');
-                [-0.35, 0.35].forEach(offsetAngle => {
-                  Combat.telegraphs.push({
-                    dim: n.dim || 'horizon', type: 'rail_beam',
-                    x: n.x + n.width / 2, y: n.y + n.height / 2,
-                    angle: angle + offsetAngle, length: 620, width: 38,
-                    color: '#facc15', timer: 40, maxTimer: 40, damage: Math.round(scaledBossProjDmg * 1.35)
-                  });
+            } else if (wType === 'boss_spread') {
+              const creatorPh = n.id === 'boss_creator' ? (n.phase || 1) : 1;
+              n.attackCooldown = creatorPh === 3 ? 36 : (creatorPh === 2 ? 42 : 50);
+              if (onScreen && window.AudioEngine && typeof AudioEngine.playSfx === 'function') AudioEngine.playSfx('laser');
+              const spreadList = creatorPh === 3 ? [-0.36, -0.18, 0, 0.18, 0.36] : [-0.25, 0, 0.25];
+              if (window.Combat && Combat.muzzleFlashes) {
+                Combat.muzzleFlashes.push({
+                  x: ncx + Math.cos(wAng) * 20, y: ncy + Math.sin(wAng) * 20,
+                  angle: wAng, color: n.visor || '#ff003c', radius: 16, life: 6, maxLife: 6
                 });
               }
-            } else {
-              n.specialCooldown = 190;
-              if ((n.id === 'boss_drone_queen' || n.id === 'boss_chorus_valkyrie') && window.Combat && Combat.enemyProjectiles) {
-                // 10-Way 360° Spiral EMP / Choir Nova
-                if (window.AudioEngine && typeof AudioEngine.playSfx === 'function') AudioEngine.playSfx('boss_warn');
+              spreadList.forEach(spread => {
+                if (window.Combat && Combat.enemyProjectiles) {
+                  Combat.enemyProjectiles.push({
+                    x: ncx, y: ncy,
+                    vx: Math.cos(wAng + spread) * 7.8, vy: Math.sin(wAng + spread) * 7.8,
+                    radius: 6, color: n.visor || '#ff003c', damage: wDmg, life: 65
+                  });
+                }
+              });
+            } else if (wType === 'boss_nova') {
+              if (window.Combat && Combat.enemyProjectiles) {
+                const novaCol = n.id === 'boss_chorus_valkyrie' ? '#facc15' : '#00f0ff';
                 for (let k = 0; k < 10; k++) {
                   const a = (Math.PI * 2 * k) / 10 + (Date.now() * 0.002);
                   Combat.enemyProjectiles.push({
-                    x: n.x + n.width / 2, y: n.y + n.height / 2,
+                    x: ncx, y: ncy,
                     vx: Math.cos(a) * 6.8, vy: Math.sin(a) * 6.8,
-                    radius: 6, color: n.id === 'boss_chorus_valkyrie' ? '#facc15' : '#00f0ff', damage: scaledBossProjDmg, life: 75
+                    radius: 6, color: novaCol, damage: wDmg, life: 75
                   });
                 }
-              } else if ((n.id === 'boss_blade_zero' || n.id === 'boss_velvet_cherub') && window.Combat && Combat.enemyProjectiles) {
-                // Shadow / Seraph Lunge + 5-Blade Crescent Fan
-                if (window.AudioEngine && typeof AudioEngine.playSfx === 'function') AudioEngine.playSfx('dash');
-                vx *= 3.0;
-                vy *= 3.0;
+              }
+            } else if (wType === 'boss_fan') {
+              if (window.AudioEngine && typeof AudioEngine.playSfx === 'function') AudioEngine.playSfx('dash');
+              vx = Math.cos(wAng) * n.speed * 3.0;
+              vy = Math.sin(wAng) * n.speed * 3.0;
+              if (window.Combat && Combat.enemyProjectiles) {
+                const fanCol = n.id === 'boss_velvet_cherub' ? '#ec4899' : '#ff003c';
                 for (let s = -0.5; s <= 0.5; s += 0.25) {
                   Combat.enemyProjectiles.push({
-                    x: n.x + n.width / 2, y: n.y + n.height / 2,
-                    vx: Math.cos(angle + s) * 9.0, vy: Math.sin(angle + s) * 9.0,
-                    radius: 7, color: n.id === 'boss_velvet_cherub' ? '#ec4899' : '#ff003c', damage: scaledBossProjDmg, life: 60
+                    x: ncx, y: ncy,
+                    vx: Math.cos(wAng + s) * 9.0, vy: Math.sin(wAng + s) * 9.0,
+                    radius: 7, color: fanCol, damage: wDmg, life: 60
                   });
                 }
+              }
+            }
+          }
+        } else {
+          // Starting New Attack Wind-Ups & Boss Signature Attacks
+          if (n.tier === 'boss') {
+            if (onScreen && dist < 500 && n.specialCooldown <= 0) {
+              if (n.id === 'boss_creator') {
+                const ph = n.phase || 1;
+                n.specialCooldown = ph === 3 ? 115 : (ph === 2 ? 145 : 175);
+                // PHASE 1 PATTERN: Celestial Orbital Halo Strikes
+                if (window.Combat && typeof Combat.spawnBossTelegraph === 'function') {
+                  Combat.spawnBossTelegraph(n, pcx, pcy, scaledBossProjDmg);
+                }
+                // PHASE 2+ STACKED PATTERN: 10-Way Euphoric Spiral Nova + Astral Blitz Lunge
+                if (ph >= 2 && window.Combat && Combat.enemyProjectiles) {
+                  vx *= 2.4;
+                  vy *= 2.4;
+                  for (let k = 0; k < 10; k++) {
+                    const a = (Math.PI * 2 * k) / 10 + (Date.now() * 0.003);
+                    Combat.enemyProjectiles.push({
+                      x: ncx, y: ncy,
+                      vx: Math.cos(a) * 7.2, vy: Math.sin(a) * 7.2,
+                      radius: 7, color: '#ec4899', damage: scaledBossProjDmg, life: 78
+                    });
+                  }
+                }
+                // PHASE 3 STACKED PATTERN: Twin Crossing Railgun Choir Beams + Ring Nova
+                if (ph >= 3 && window.Combat && Combat.telegraphs) {
+                  if (window.AudioEngine && typeof AudioEngine.playSfx === 'function') AudioEngine.playSfx('boss_warn');
+                  [-0.35, 0.35].forEach(offsetAngle => {
+                    Combat.telegraphs.push({
+                      dim: n.dim || 'horizon', type: 'rail_beam',
+                      x: ncx, y: ncy,
+                      angle: angle + offsetAngle, length: 620, width: 38,
+                      color: '#facc15', timer: 40, maxTimer: 40, damage: Math.round(scaledBossProjDmg * 1.35)
+                    });
+                  });
+                }
+              } else if (n.id === 'boss_drone_queen' || n.id === 'boss_chorus_valkyrie') {
+                n.specialCooldown = 190;
+                if (window.AudioEngine && typeof AudioEngine.playSfx === 'function') AudioEngine.playSfx('boss_warn');
+                n.windupType = 'boss_nova';
+                n.windupTimer = 22;
+                n.windupMax = 22;
+                n.windupAngle = angle;
+                n.windupDamage = scaledBossProjDmg;
+                n.windupRadius = 85;
+              } else if (n.id === 'boss_blade_zero' || n.id === 'boss_velvet_cherub') {
+                n.specialCooldown = 190;
+                if (window.AudioEngine && typeof AudioEngine.playSfx === 'function') AudioEngine.playSfx('boss_warn');
+                n.windupType = 'boss_fan';
+                n.windupTimer = 20;
+                n.windupMax = 20;
+                n.windupAngle = angle;
+                n.windupDamage = scaledBossProjDmg;
+                n.windupRadius = 135;
               } else if (window.Combat && typeof Combat.spawnBossTelegraph === 'function') {
-                Combat.spawnBossTelegraph(n, p.x + p.width / 2, p.y + p.height / 2, scaledBossProjDmg);
+                n.specialCooldown = 190;
+                Combat.spawnBossTelegraph(n, pcx, pcy, scaledBossProjDmg);
               }
             }
           }
 
-          if (onScreen && dist < 380 && n.attackCooldown <= 0) {
-            const creatorPh = n.id === 'boss_creator' ? (n.phase || 1) : 1;
-            n.attackCooldown = creatorPh === 3 ? 38 : (creatorPh === 2 ? 44 : 52);
-            if (window.AudioEngine && typeof AudioEngine.playSfx === 'function') AudioEngine.playSfx('laser');
-            const spreadList = creatorPh === 3 ? [-0.36, -0.18, 0, 0.18, 0.36] : [-0.25, 0, 0.25];
-            spreadList.forEach(spread => {
-              if (window.Combat && Combat.enemyProjectiles) {
-                Combat.enemyProjectiles.push({
-                  x: n.x + n.width / 2, y: n.y + n.height / 2,
-                  vx: Math.cos(angle + spread) * 7.8, vy: Math.sin(angle + spread) * 7.8,
-                  radius: 6, color: n.visor || '#ff003c', damage: scaledBossProjDmg, life: 65
-                });
-              }
-            });
+          // Melee Wind-Up (All Tiers, replaces instant frame-0 contact hit)
+          if (!(n.windupTimer > 0) && dist < 46 && n.attackCooldown <= 0) {
+            const baseMeleeDmg = n.tier === 'boss' ? 28 : n.tier === 'mid' ? 19 : 12;
+            const scaledMeleeDmg = Math.round(baseMeleeDmg * enemyDmgScale * bossMarkDmgMult);
+            const dur = n.tier === 'boss' ? 20 : (n.tier === 'mid' ? 18 : 16);
+            n.windupType = 'melee';
+            n.windupTimer = dur;
+            n.windupMax = dur;
+            n.windupAngle = angle;
+            n.windupDamage = scaledMeleeDmg;
+            n.windupRadius = n.tier === 'boss' ? 60 : (n.tier === 'mid' ? 52 : 46);
           }
-        } else if (n.tier === 'mid') {
-          if (onScreen && dist < 260 && n.attackCooldown <= 0) {
-            n.attackCooldown = 68;
-            if (window.AudioEngine && typeof AudioEngine.playSfx === 'function') AudioEngine.playSfx('laser');
-            const scaledMidProjDmg = Math.round(18 * enemyDmgScale);
-            if (window.Combat && Combat.enemyProjectiles) {
-              Combat.enemyProjectiles.push({
-                x: n.x + n.width / 2, y: n.y + n.height / 2,
-                vx: Math.cos(angle) * 7, vy: Math.sin(angle) * 7,
-                radius: 5, damage: scaledMidProjDmg, life: 55
-              });
-            }
-          }
-        }
 
-        if (dist < 42 && n.attackCooldown <= 0) {
-          n.attackCooldown = 48;
-          if (window.AudioEngine && typeof AudioEngine.playSfx === 'function') AudioEngine.playSfx('slash');
-          const baseMeleeDmg = n.tier === 'boss' ? 28 : n.tier === 'mid' ? 19 : 12;
-          const scaledMeleeDmg = Math.round(baseMeleeDmg * enemyDmgScale * bossMarkDmgMult);
-          this.damagePlayer(scaledMeleeDmg, Math.cos(angle) > 0 ? 'right' : 'left');
+          // Boss Ranged Spread Wind-Up
+          if (!(n.windupTimer > 0) && n.tier === 'boss' && onScreen && dist >= 46 && dist < 380 && n.attackCooldown <= 0) {
+            n.windupType = 'boss_spread';
+            n.windupTimer = 14;
+            n.windupMax = 14;
+            n.windupAngle = angle;
+            n.windupDamage = scaledBossProjDmg;
+            n.windupRadius = 160;
+          }
+
+          // Mid-Tier Ranged Shot Wind-Up
+          if (!(n.windupTimer > 0) && n.tier === 'mid' && onScreen && dist >= 46 && dist < 260 && n.attackCooldown <= 0) {
+            n.windupType = 'ranged';
+            n.windupTimer = 15;
+            n.windupMax = 15;
+            n.windupAngle = angle;
+            n.windupDamage = Math.round(18 * enemyDmgScale);
+            n.windupRadius = 180;
+          }
         }
 
         const nextBoxX = { x: n.x + vx, y: n.y, width: n.width, height: n.height };
@@ -1344,12 +1471,16 @@ const Entities = {
         if (!colY && !this.isPointInSafeZone(n.x, n.y + vy, activeDim)) n.y += vy;
 
       } else {
+        n.windupTimer = 0;
+        n.windupType = null;
         n.moveTimer--;
         if (n.moveTimer <= 0) {
           n.moveTimer = 40 + Math.floor(Math.random() * 60);
           n.dir = ['up', 'down', 'left', 'right', 'idle'][Math.floor(Math.random() * 5)];
         }
-        if (n.dir !== 'idle') {
+        if (n.dir && n.dir !== 'idle') {
+          n.facing = n.dir;
+          n.isMovingNow = true;
           const wanderSpeed = n.speed * 0.45;
           let wvx = 0, wvy = 0;
           if (n.dir === 'up') wvy = -wanderSpeed;

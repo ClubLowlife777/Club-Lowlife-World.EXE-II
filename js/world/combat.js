@@ -297,12 +297,50 @@ const Combat = {
       dy /= mag;
     }
 
-    // Check Perfect Phase (dashing right near an incoming enemy projectile)
+    // Check Perfect Phase (dashing right near an incoming enemy projectile, wind-up cone, or imminent telegraph)
+    const activeDim = window.State ? State.currentDimension : 'underground';
+    const isCombatDim = activeDim === 'wasteland' || activeDim === 'horizon';
     let perfectPhase = false;
+    const pCxNow = p.x + p.width / 2;
+    const pCyNow = p.y + p.height / 2;
     for (let ep of this.enemyProjectiles) {
-      if (Math.hypot((p.x + p.width / 2) - ep.x, (p.y + p.height / 2) - ep.y) < 62) {
+      if (Math.hypot(pCxNow - ep.x, pCyNow - ep.y) < 62) {
         perfectPhase = true;
         break;
+      }
+    }
+    if (!perfectPhase && window.Entities && Entities.hostileNpcs) {
+      for (let n of Entities.hostileNpcs) {
+        if (!n.alive || (n.dim || 'wasteland') !== activeDim || !(n.windupTimer > 0)) continue;
+        if (n.windupType === 'melee' || n.windupType === 'boss_nova' || n.windupType === 'boss_fan') {
+          if (Math.hypot((n.x + n.width / 2) - pCxNow, (n.y + n.height / 2) - pCyNow) <= (n.windupRadius || 50) + 22) {
+            perfectPhase = true;
+            break;
+          }
+        }
+      }
+    }
+    if (!perfectPhase && this.telegraphs && this.telegraphs.length > 0) {
+      for (let tg of this.telegraphs) {
+        if (tg.dim !== activeDim || !(tg.timer > 0) || (tg.timer / (tg.maxTimer || 40)) > 0.55) continue;
+        if (tg.type === 'molten_slam' || tg.type === 'orbital_strike') {
+          if (Math.hypot(pCxNow - tg.x, pCyNow - tg.y) <= (tg.radius || 75) + 14) {
+            perfectPhase = true;
+            break;
+          }
+        } else if (tg.type === 'rail_beam') {
+          const endX = tg.x + Math.cos(tg.angle) * tg.length;
+          const endY = tg.y + Math.sin(tg.angle) * tg.length;
+          const l2 = tg.length * tg.length || 1;
+          let t = ((pCxNow - tg.x) * (endX - tg.x) + (pCyNow - tg.y) * (endY - tg.y)) / l2;
+          t = Math.max(0, Math.min(1, t));
+          const projX = tg.x + t * (endX - tg.x);
+          const projY = tg.y + t * (endY - tg.y);
+          if (Math.hypot(pCxNow - projX, pCyNow - projY) <= (tg.width || 38) + 14) {
+            perfectPhase = true;
+            break;
+          }
+        }
       }
     }
 
@@ -315,8 +353,6 @@ const Combat = {
       ? Dimensions.destructibleDoors.filter(d => !d.shattered)
       : [];
     const cfg = (window.State && State.DIMENSIONS) ? State.DIMENSIONS[State.currentDimension] : null;
-    const activeDim = window.State ? State.currentDimension : 'underground';
-    const isCombatDim = activeDim === 'wasteland' || activeDim === 'horizon';
 
     const steps = 8;
     const totalDist = hasPhaseBlade ? 156 : 138;
@@ -640,6 +676,26 @@ const Combat = {
     }
   },
 
+  // Clash-Parry: striking an enemy during their melee wind-up cancels their attack & deals bonus poise break
+  tryClashParry(npc) {
+    if (!npc || !npc.alive || npc.windupType !== 'melee' || !(npc.windupTimer > 0)) return false;
+    npc.windupTimer = 0;
+    npc.windupType = null;
+    npc.attackCooldown = 48;
+    if (typeof npc.maxPoise !== 'number' || npc.maxPoise <= 0) {
+      npc.maxPoise = npc.tier === 'boss' ? 340 : (npc.tier === 'mid' ? 125 : 55);
+    }
+    npc.poise = (npc.poise === undefined ? npc.maxPoise : npc.poise) - 42;
+    if (window.AudioEngine && typeof AudioEngine.playSfx === 'function') {
+      AudioEngine.playSfx('deflect');
+    }
+    this.triggerHitStop(4);
+    this.addStylePoints(16, 1);
+    this.spawnHitSparks(npc.x + npc.width / 2, npc.y + npc.height / 2, '#00f0ff', 14);
+    this.spawnDamageNumber(npc.x + npc.width / 2, npc.y - 22, '⚔️ CLASH PARRY!', '#00f0ff', true);
+    return true;
+  },
+
   executeComboSlash(step) {
     if (!window.Entities || !Entities.player) return;
     const p = Entities.player;
@@ -799,6 +855,7 @@ const Combat = {
             const angle = Math.atan2((n.y + n.height / 2) - slashY, (n.x + n.width / 2) - slashX);
             n.hitFlash = 5;
             this.spawnHitSparks(n.x + n.width / 2, n.y + n.height / 2, waveColor, 10, angle);
+            this.tryClashParry(n);
             Entities.damageNpc(n, dmg, angle, 2.8);
             this.spawnDamageNumber(n.x + n.width / 2, n.y - 12, dmg, waveColor, true, isBeatSync);
           }
@@ -854,6 +911,7 @@ const Combat = {
             npc.hitFlash = 4;
             this.spawnHitSparks(npc.x + npc.width / 2, npc.y + npc.height / 2, palette.primary, isHeavy ? 14 : 8, angle);
             if (isHeavy) this.spawnDebris(npc.x + npc.width / 2, npc.y + npc.height / 2, palette.primary, 5, angle);
+            this.tryClashParry(npc);
             Entities.damageNpc(npc, damage, knockArg, hitWeight);
             this.spawnDamageNumber(npc.x + npc.width / 2, npc.y - 8, damage, isCharged ? '#facc15' : '#ffffff', isCharged);
           }
