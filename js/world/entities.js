@@ -522,18 +522,72 @@ const Entities = {
     this.hostileNpcs.push(this.createCombatantObject(spawnX, spawnY, isMidTier, targetDim));
   },
 
-  damageNpc(npc, amount, knockDir) {
-    if (!npc.alive) return;
-    npc.hp -= amount;
-    if (window.AudioEngine && typeof AudioEngine.playSfx === 'function') AudioEngine.playSfx('stomp');
+  damageNpc(npc, amount, knockDirOrAngle, hitWeight = 1.0, isSecondaryPhysics = false) {
+    if (!npc || !npc.alive) return;
+
+    // Lazy-init poise & combat feel state
+    if (typeof npc.maxPoise !== 'number' || npc.maxPoise <= 0) {
+      npc.maxPoise = npc.tier === 'boss' ? 340 : (npc.tier === 'mid' ? 125 : 55);
+      npc.poise = npc.maxPoise;
+    }
+
+    // +35% Stagger Vulnerability Bonus on primary follow-up hits
+    let finalDmg = Math.max(1, Math.round(amount || 0));
+    if (!isSecondaryPhysics && npc.staggerTimer > 0) {
+      finalDmg = Math.round(finalDmg * 1.35);
+    }
+
+    npc.hp -= finalDmg;
+    npc.lastHitTime = Date.now();
+    npc.hitSquash = Math.max(npc.hitSquash || 0, Math.min(1.0, 0.45 + (hitWeight || 0.6) * 0.35));
     npc.state = 'aggro';
     npc.aggroTimer = 350;
 
-    const force = npc.tier === 'boss' ? 2.5 : npc.tier === 'mid' ? 5 : 8;
-    if (knockDir === 'up') npc.knockbackVy = -force;
-    else if (knockDir === 'down') npc.knockbackVy = force;
-    else if (knockDir === 'left') npc.knockbackVx = -force;
-    else if (knockDir === 'right') npc.knockbackVx = force;
+    // Poise & Guard-Break Check
+    if (!isSecondaryPhysics && (!npc.staggerTimer || npc.staggerTimer <= 0) && npc.hp > 0) {
+      const poiseDmg = finalDmg * (0.55 + Math.max(0.2, hitWeight || 1.0) * 0.45);
+      npc.poise = (npc.poise === undefined ? npc.maxPoise : npc.poise) - poiseDmg;
+      if (npc.poise <= 0) {
+        npc.staggerTimer = npc.tier === 'boss' ? 75 : 105;
+        npc.poise = npc.maxPoise;
+        if (window.AudioEngine && typeof AudioEngine.playImpactSfx === 'function') {
+          AudioEngine.playImpactSfx('guard_break');
+        }
+        if (window.Combat) {
+          Combat.triggerHitStop(5);
+          Combat.addStylePoints(20, 1);
+          Combat.spawnHitSparks(npc.x + npc.width / 2, npc.y + npc.height / 2, '#facc15', 16);
+          Combat.spawnDamageNumber(npc.x + npc.width / 2, npc.y - 22, '💥 GUARD BREAK!', '#facc15', true);
+        }
+        if (window.camera && typeof window.camera.triggerPunch === 'function') {
+          window.camera.triggerPunch(0, 0, 6, 0.045);
+        }
+      }
+    }
+
+    // Layered impact audio (skip on secondary physics to avoid double-stacking with wall_slam SFX)
+    if (!isSecondaryPhysics && window.AudioEngine && typeof AudioEngine.playImpactSfx === 'function') {
+      AudioEngine.playImpactSfx(npc.hp <= 0 ? 'kill' : (hitWeight >= 1.4 ? 'heavy' : 'light'));
+    }
+
+    // Weighted vector knockback (supports legacy cardinal strings OR radian angle)
+    if (hitWeight > 0 && knockDirOrAngle !== null && knockDirOrAngle !== undefined) {
+      const baseForce = (npc.tier === 'boss' ? 2.8 : (npc.tier === 'mid' ? 6.2 : 9.8));
+      const weightMult = isSecondaryPhysics ? Math.min(1.15, Math.max(0.45, hitWeight)) : Math.max(0.35, hitWeight);
+      const force = baseForce * weightMult;
+      let kx = 0, ky = 0;
+      if (typeof knockDirOrAngle === 'number' && Number.isFinite(knockDirOrAngle)) {
+        kx = Math.cos(knockDirOrAngle);
+        ky = Math.sin(knockDirOrAngle);
+      } else if (knockDirOrAngle === 'up') ky = -1;
+      else if (knockDirOrAngle === 'down') ky = 1;
+      else if (knockDirOrAngle === 'left') kx = -1;
+      else if (knockDirOrAngle === 'right') kx = 1;
+      if (kx !== 0 || ky !== 0) {
+        npc.knockbackVx = kx * force;
+        npc.knockbackVy = ky * force;
+      }
+    }
 
     if (npc.hp <= 0 && npc.hp !== 99999) {
       // Multi-Phase Escalation for CREATOR (3 Cinematic Phases with MORE HP per phase)
@@ -547,6 +601,8 @@ const Entities = {
         npc.specialCooldown = 45;
         npc.attackCooldown = 25;
         npc.hitFlash = 10;
+        npc.staggerTimer = 0;
+        npc.poise = npc.maxPoise;
         npc.coat = npc.phase === 2 ? '#e879f9' : '#facc15';
         npc.visor = npc.phase === 2 ? '#00f0ff' : '#ff003c';
         const roman = npc.phase === 2 ? 'II' : 'III';
@@ -555,6 +611,8 @@ const Entities = {
 
         if (window.AudioEngine && typeof AudioEngine.playSfx === 'function') AudioEngine.playSfx('win');
         if (window.Combat) {
+          Combat.triggerHitStop(8);
+          Combat.triggerSlowMo(20);
           Combat.explosions.push({
             x: npc.x + npc.width / 2, y: npc.y + npc.height / 2,
             radius: 22, maxRadius: 260,
@@ -562,6 +620,11 @@ const Entities = {
             secondaryColor: '#00f0ff', isSubWaveform: true, life: 34, maxLife: 34
           });
           Combat.spawnHitSparks(npc.x + npc.width / 2, npc.y + npc.height / 2, npc.visor, 26);
+          Combat.spawnDebris(npc.x + npc.width / 2, npc.y + npc.height / 2, npc.visor, 18);
+          Combat.spawnGroundDecal(npc.x + npc.width / 2, npc.y + npc.height - 4, 'crater', npc.visor, 44);
+        }
+        if (window.camera && typeof window.camera.triggerPunch === 'function') {
+          window.camera.triggerPunch(0, 0, 10, 0.06);
         }
         if (window.State) {
           State.triggerScreenShake(20, 34);
@@ -575,6 +638,26 @@ const Entities = {
       }
 
       npc.alive = false;
+      if (window.Combat) {
+        const deathCx = npc.x + npc.width / 2;
+        const deathCy = npc.y + npc.height / 2;
+        if (typeof Combat.spawnDebris === 'function') {
+          Combat.spawnDebris(deathCx, deathCy, npc.visor || '#00f0ff', npc.tier === 'boss' ? 22 : 10);
+        }
+        if (typeof Combat.spawnGroundDecal === 'function') {
+          Combat.spawnGroundDecal(deathCx, npc.y + npc.height - 4, npc.tier === 'boss' ? 'crater' : 'scorch', npc.visor || '#00f0ff', npc.tier === 'boss' ? 48 : 24);
+        }
+        if (npc.tier === 'boss') {
+          Combat.triggerHitStop(10);
+          Combat.triggerSlowMo(28);
+          if (window.camera && typeof window.camera.triggerPunch === 'function') {
+            window.camera.triggerPunch(0, 0, 12, 0.07);
+          }
+        } else if (hitWeight >= 1.35) {
+          Combat.triggerHitStop(4);
+          Combat.triggerSlowMo(10);
+        }
+      }
       const hasHalo = window.State && typeof State.hasRelicEquipped === 'function' && State.hasRelicEquipped('relic_master_bus_halo');
       const haloMult = hasHalo ? 1.25 : 1.0;
 
@@ -1010,6 +1093,15 @@ const Entities = {
     this.hostileNpcs.forEach(n => {
       if (!n.alive || (n.dim || 'wasteland') !== activeDim) return;
       if (n.hitFlash > 0) n.hitFlash--;
+      if (n.hitSquash > 0) n.hitSquash = Math.max(0, n.hitSquash - 0.12);
+      if (n.wallSlamCooldown > 0) n.wallSlamCooldown--;
+      if (n.chainHitCooldown > 0) n.chainHitCooldown--;
+      if ((!n.staggerTimer || n.staggerTimer <= 0) && typeof n.maxPoise === 'number' && n.poise < n.maxPoise) {
+        if (Date.now() - (n.lastHitTime || 0) > 2500) {
+          n.poise = Math.min(n.maxPoise, n.poise + 0.6);
+        }
+      }
+
       const dist = Math.hypot(p.x - n.x, p.y - n.y);
       const onScreen = this.isNpcOnScreen(n, 22);
       const aggroRange = n.tier === 'boss' ? 480 : n.tier === 'mid' ? 330 : 250;
@@ -1023,7 +1115,8 @@ const Entities = {
         n.state = 'peaceful';
       }
 
-      if (Math.abs(n.knockbackVx) > 0.1 || Math.abs(n.knockbackVy) > 0.1) {
+      const kbSpeed = Math.hypot(n.knockbackVx || 0, n.knockbackVy || 0);
+      if (kbSpeed > 0.18) {
         const testX = { x: n.x + n.knockbackVx, y: n.y, width: n.width, height: n.height };
         let hitX = false;
         for (let o of obstacles) {
@@ -1033,7 +1126,6 @@ const Entities = {
           if (window.Combat && Combat.checkCollision(testX, d)) { hitX = true; break; }
         }
         if (!hitX) n.x += n.knockbackVx;
-        else n.knockbackVx = 0;
 
         const testY = { x: n.x, y: n.y + n.knockbackVy, width: n.width, height: n.height };
         let hitY = false;
@@ -1044,10 +1136,71 @@ const Entities = {
           if (window.Combat && Combat.checkCollision(testY, d)) { hitY = true; break; }
         }
         if (!hitY) n.y += n.knockbackVy;
-        else n.knockbackVy = 0;
 
-        n.knockbackVx *= 0.82; 
-        n.knockbackVy *= 0.82;
+        // WALL-SLAM BONUS DAMAGE & BOUNCE
+        if ((hitX || hitY) && kbSpeed >= 5.2 && !(n.wallSlamCooldown > 0)) {
+          n.wallSlamCooldown = 24;
+          if (hitX) n.knockbackVx *= -0.35;
+          if (hitY) n.knockbackVy *= -0.35;
+          const slamDmg = Math.round((kbSpeed >= 9 ? 42 : 26) * (window.Combat ? Combat.getPlayerLevelDamageMult() : 1));
+          const sx = n.x + n.width / 2;
+          const sy = n.y + n.height / 2;
+          if (window.AudioEngine && typeof AudioEngine.playImpactSfx === 'function') {
+            AudioEngine.playImpactSfx('wall_slam');
+          }
+          if (window.Combat) {
+            Combat.triggerHitStop(3);
+            Combat.spawnHitSparks(sx, sy, '#f97316', 14);
+            if (typeof Combat.spawnGroundDecal === 'function') Combat.spawnGroundDecal(sx, sy, 'crater', '#f97316', 22);
+            if (typeof Combat.spawnDebris === 'function') Combat.spawnDebris(sx, sy, '#f97316', 6);
+            Combat.addStylePoints(15, 1);
+            Combat.spawnDamageNumber(sx, n.y - 16, `💥 WALL SLAM -${slamDmg}`, '#f97316', true);
+          }
+          if (window.State && typeof State.triggerScreenShake === 'function') State.triggerScreenShake(7, 10);
+          if (window.camera && typeof window.camera.triggerPunch === 'function') window.camera.triggerPunch(0, 0, 5, 0.03);
+          this.damageNpc(n, slamDmg, null, 0, true);
+        } else {
+          if (hitX) n.knockbackVx = 0;
+          if (hitY) n.knockbackVy = 0;
+        }
+
+        // BOWLING-PIN ENEMY-TO-ENEMY CHAIN COLLISION
+        if (n.alive && kbSpeed >= 5.5 && !(n.chainHitCooldown > 0)) {
+          const ncx = n.x + n.width / 2;
+          const ncy = n.y + n.height / 2;
+          for (let j = 0; j < this.hostileNpcs.length; j++) {
+            const other = this.hostileNpcs[j];
+            if (!other || other === n || !other.alive || (other.dim || 'wasteland') !== activeDim || other.chainHitCooldown > 0) continue;
+            const ocx = other.x + other.width / 2;
+            const ocy = other.y + other.height / 2;
+            if (Math.hypot(ocx - ncx, ocy - ncy) < (n.width + other.width) * 0.62) {
+              n.chainHitCooldown = 22;
+              other.chainHitCooldown = 22;
+              const impactAng = Math.atan2(ocy - ncy, ocx - ncx);
+              const chainDmg = Math.round(22 * (window.Combat ? Combat.getPlayerLevelDamageMult() : 1));
+              n.knockbackVx *= 0.45;
+              n.knockbackVy *= 0.45;
+              other.hitFlash = 5;
+              if (window.Combat) {
+                Combat.spawnHitSparks((ncx + ocx) / 2, (ncy + ocy) / 2, '#00f0ff', 10, impactAng);
+                Combat.spawnDamageNumber(ocx, other.y - 14, `⚡ CHAIN -${chainDmg}`, '#38bdf8', true);
+              }
+              this.damageNpc(other, chainDmg, impactAng, 0.85, true);
+              break;
+            }
+          }
+        }
+
+        n.x = Math.max(10, Math.min(maxBoundX, n.x));
+        n.y = Math.max(10, Math.min(maxBoundY, n.y));
+        n.knockbackVx *= 0.84;
+        n.knockbackVy *= 0.84;
+        return;
+      }
+
+      // Guard-Break Stagger Pause (enemy is dazed & cannot act)
+      if (n.staggerTimer > 0) {
+        n.staggerTimer--;
         return;
       }
 

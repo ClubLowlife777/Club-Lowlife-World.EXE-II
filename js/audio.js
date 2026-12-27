@@ -584,6 +584,93 @@ const AudioEngine = {
     if (btn) btn.innerText = this.sfxMuted ? '🔇' : '🔊';
   },
 
+  playImpactSfx(kind = 'light') {
+    if (this.sfxMuted) return;
+    if (!this.ctx) this.init();
+    if (this.ctx && this.ctx.state === 'suspended') {
+      this.ctx.resume().catch(() => {});
+    }
+    if (!this.ctx) return;
+
+    try {
+      const now = this.ctx.currentTime;
+      const dest = this.sfxMasterGain || this.ctx.destination;
+      const pitchVar = 0.93 + Math.random() * 0.14;
+      const isHeavy = kind === 'heavy' || kind === 'wall_slam' || kind === 'guard_break' || kind === 'kill';
+
+      // Layer 1: Transient Snap (sharp attack click)
+      const snapOsc = this.ctx.createOscillator();
+      const snapG = this.ctx.createGain();
+      snapOsc.type = 'triangle';
+      const snapFreq = (kind === 'guard_break' ? 2400 : (isHeavy ? 1500 : 1200)) * pitchVar;
+      snapOsc.frequency.setValueAtTime(snapFreq, now);
+      snapOsc.frequency.exponentialRampToValueAtTime(280, now + (isHeavy ? 0.055 : 0.038));
+      snapG.gain.setValueAtTime(isHeavy ? 0.24 : 0.16, now);
+      snapG.gain.exponentialRampToValueAtTime(0.001, now + (isHeavy ? 0.06 : 0.042));
+      snapOsc.connect(snapG);
+      snapG.connect(dest);
+      snapOsc.start(now);
+      snapOsc.stop(now + 0.065);
+
+      // Layer 2: Mid Crunch Body
+      const midOsc = this.ctx.createOscillator();
+      const midG = this.ctx.createGain();
+      midOsc.type = kind === 'wall_slam' || kind === 'kill' ? 'sawtooth' : 'triangle';
+      const midStart = (kind === 'wall_slam' ? 210 : (isHeavy ? 250 : 280)) * pitchVar;
+      const midDur = isHeavy ? 0.12 : 0.085;
+      midOsc.frequency.setValueAtTime(midStart, now);
+      midOsc.frequency.exponentialRampToValueAtTime(68, now + midDur);
+      midG.gain.setValueAtTime(isHeavy ? 0.24 : 0.15, now);
+      midG.gain.exponentialRampToValueAtTime(0.001, now + midDur + 0.01);
+      midOsc.connect(midG);
+      midG.connect(dest);
+      midOsc.start(now);
+      midOsc.stop(now + midDur + 0.02);
+
+      // Layer 3: 808 Sub Thud on heavy/wall-slam/guard-break/kill
+      if (isHeavy) {
+        const subOsc = this.ctx.createOscillator();
+        const subG = this.ctx.createGain();
+        subOsc.type = 'sine';
+        const subStart = (kind === 'kill' ? 132 : 148) * pitchVar;
+        const subDur = kind === 'kill' ? 0.24 : (kind === 'wall_slam' ? 0.19 : 0.16);
+        subOsc.frequency.setValueAtTime(subStart, now);
+        subOsc.frequency.exponentialRampToValueAtTime(38, now + subDur);
+        subG.gain.setValueAtTime(kind === 'kill' ? 0.44 : 0.34, now);
+        subG.gain.exponentialRampToValueAtTime(0.001, now + subDur + 0.02);
+        subOsc.connect(subG);
+        subG.connect(dest);
+        subOsc.start(now);
+        subOsc.stop(now + subDur + 0.03);
+      }
+
+      // Layer 4: Metallic Chime for Guard Break
+      if (kind === 'guard_break') {
+        const chimeOsc = this.ctx.createOscillator();
+        const chimeG = this.ctx.createGain();
+        chimeOsc.type = 'square';
+        chimeOsc.frequency.setValueAtTime(880 * pitchVar, now);
+        chimeOsc.frequency.exponentialRampToValueAtTime(1760 * pitchVar, now + 0.14);
+        chimeG.gain.setValueAtTime(0.14, now);
+        chimeG.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+        chimeOsc.connect(chimeG);
+        chimeG.connect(dest);
+        chimeOsc.start(now);
+        chimeOsc.stop(now + 0.17);
+      }
+
+      // Optional safe mobile haptics (Android Chrome; no-op elsewhere)
+      try {
+        if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+          const ms = (kind === 'guard_break' || kind === 'kill') ? 24 : ((kind === 'heavy' || kind === 'wall_slam') ? 14 : 0);
+          if (ms > 0) navigator.vibrate(ms);
+        }
+      } catch (_) {}
+    } catch (e) {
+      console.warn('Impact SFX error:', e);
+    }
+  },
+
   playSfx(type) {
     if (this.sfxMuted) return;
     if (!this.ctx) this.init();

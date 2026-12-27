@@ -18,6 +18,23 @@ const camera = {
   radarBounds: null,
   zoomBtnBounds: null,
   mapBtnBounds: null,
+  kickX: 0,
+  kickY: 0,
+  zoomPunch: 0,
+
+  triggerPunch(dx = 0, dy = 0, kickMag = 6, zoomAdd = 0.035) {
+    const mag = Math.hypot(dx, dy);
+    if (mag > 0.01 && kickMag > 0) {
+      this.kickX += (dx / mag) * kickMag;
+      this.kickY += (dy / mag) * kickMag;
+    } else if (kickMag > 0) {
+      this.kickX += (Math.random() - 0.5) * kickMag;
+      this.kickY += (Math.random() - 0.5) * kickMag;
+    }
+    if (zoomAdd > 0) {
+      this.zoomPunch = Math.min(0.11, this.zoomPunch + zoomAdd);
+    }
+  },
 
   cycleZoomPreset() {
     this.customZoom = null;
@@ -207,11 +224,20 @@ canvas.addEventListener('mouseup', (e) => {
 
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
+function isRectInView(x, y, w, h, pad = 90) {
+  return (
+    x + w >= camera.x - pad &&
+    x <= camera.x + camera.width + pad &&
+    y + h >= camera.y - pad &&
+    y <= camera.y + camera.height + pad
+  );
+}
+
 function draw() {
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   ctx.save();
 
-  const zoom = getEffectiveCameraZoom();
+  const zoom = getEffectiveCameraZoom() * (1 + (camera.zoomPunch || 0));
   camera.zoom = zoom;
 
   let shakeX = 0, shakeY = 0;
@@ -222,13 +248,16 @@ function draw() {
   }
 
   ctx.scale(zoom, zoom);
-  ctx.translate(-Math.floor(camera.x) + shakeX, -Math.floor(camera.y) + shakeY);
+  ctx.translate(-Math.floor(camera.x) + shakeX + (camera.kickX || 0), -Math.floor(camera.y) + shakeY + (camera.kickY || 0));
 
   const dim = (window.State && State.currentDimension) ? State.currentDimension : 'underground';
   if (dim === 'underground') drawUnderground();
   else if (dim === 'retrocade') drawRetrocade();
   else if (dim === 'horizon') drawHorizon();
-  else drawWasteland();
+  else {
+    drawWasteland();
+    drawWastelandLighting();
+  }
 
   ctx.restore();
 
@@ -560,8 +589,40 @@ function drawWasteland() {
   ctx.fillStyle = '#283448'; ctx.fillRect(0, 0, 6400, 4800);
 
   ctx.strokeStyle = 'rgba(56, 189, 248, 0.09)'; ctx.lineWidth = 1;
-  for (let x = 0; x < 6400; x += 100) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 4800); ctx.stroke(); }
-  for (let y = 0; y < 4800; y += 100) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(6400, y); ctx.stroke(); }
+  const gStartX = Math.max(0, Math.floor(camera.x / 100) * 100);
+  const gEndX = Math.min(6400, Math.ceil((camera.x + camera.width) / 100) * 100);
+  const gStartY = Math.max(0, Math.floor(camera.y / 100) * 100);
+  const gEndY = Math.min(4800, Math.ceil((camera.y + camera.height) / 100) * 100);
+  for (let x = gStartX; x <= gEndX; x += 100) { ctx.beginPath(); ctx.moveTo(x, gStartY); ctx.lineTo(x, gEndY); ctx.stroke(); }
+  for (let y = gStartY; y <= gEndY; y += 100) { ctx.beginPath(); ctx.moveTo(gStartX, y); ctx.lineTo(gEndX, y); ctx.stroke(); }
+
+  // Deterministic procedural cracked-asphalt / basalt surface grit (zero allocations)
+  const cStartX = Math.max(0, Math.floor(camera.x / 200));
+  const cEndX = Math.min(31, Math.ceil((camera.x + camera.width) / 200));
+  const cStartY = Math.max(0, Math.floor(camera.y / 200));
+  const cEndY = Math.min(23, Math.ceil((camera.y + camera.height) / 200));
+  for (let cy = cStartY; cy <= cEndY; cy++) {
+    for (let cx = cStartX; cx <= cEndX; cx++) {
+      const h = ((cx * 73856093) ^ (cy * 19349663)) >>> 0;
+      const ox = cx * 200 + (h % 130) + 18;
+      const oy = cy * 200 + ((h >>> 8) % 130) + 18;
+      ctx.fillStyle = (h & 1) ? 'rgba(15, 23, 42, 0.34)' : 'rgba(71, 85, 105, 0.16)';
+      ctx.fillRect(ox, oy, 26 + (h % 34), 10 + ((h >>> 4) % 16));
+      if ((h % 5) === 0) {
+        ctx.strokeStyle = 'rgba(15, 23, 42, 0.55)';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(ox, oy + 4);
+        ctx.lineTo(ox + 18, oy + 12);
+        ctx.lineTo(ox + 34, oy + 7);
+        ctx.stroke();
+      }
+      if ((h % 9) === 0) {
+        ctx.fillStyle = 'rgba(250, 204, 21, 0.08)';
+        ctx.fillRect(ox + 4, oy + 18, 28, 3);
+      }
+    }
+  }
 
   // Interior Floor Tints (Lightened for clear visibility across dungeons & safe zones)
   ctx.fillStyle = '#0f3b31'; ctx.fillRect(1685, 295, 830, 490); // Node 4: The Rust Sanctuary (Safe Zone)
@@ -649,24 +710,59 @@ function drawWasteland() {
     });
   }
 
+  // 2.5D Extruded Obstacles with Drop Shadows, Bevelled Walls & Metallic Bolts
   if (typeof Dimensions !== 'undefined' && Dimensions.worldObstacles) {
     Dimensions.worldObstacles.forEach(o => {
-      ctx.fillStyle = '#36465e'; ctx.fillRect(o.x, o.y, o.width, o.height);
-      ctx.strokeStyle = '#64748b'; ctx.lineWidth = 2; ctx.strokeRect(o.x, o.y, o.width, o.height);
+      if (!isRectInView(o.x, o.y, o.width, o.height, 40)) return;
+      const depth = Math.min(12, Math.max(6, Math.floor(o.height * 0.28)));
+      // Ground drop shadow
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
+      ctx.fillRect(o.x + 8, o.y + 10, o.width, o.height);
+      // 2.5D Front vertical wall face
+      ctx.fillStyle = '#1b2538';
+      ctx.fillRect(o.x, o.y + o.height - depth, o.width, depth);
+      if (o.width > 40) {
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.6)';
+        for (let rx = o.x + 18; rx < o.x + o.width - 10; rx += 32) {
+          ctx.fillRect(rx, o.y + o.height - depth + 2, 3, depth - 3);
+        }
+      }
+      // Roof top face
+      const topH = Math.max(4, o.height - depth);
+      ctx.fillStyle = '#3b4c66';
+      ctx.fillRect(o.x, o.y, o.width, topH);
+      // Top-edge metallic highlight
+      ctx.fillStyle = 'rgba(148, 163, 184, 0.35)';
+      ctx.fillRect(o.x + 1, o.y + 1, Math.max(0, o.width - 2), 2);
+      ctx.strokeStyle = '#64748b';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(o.x, o.y, o.width, o.height);
+      // Industrial corner bolts
+      if (o.width >= 36 && topH >= 20) {
+        ctx.fillStyle = '#94a3b8';
+        ctx.fillRect(o.x + 5, o.y + 5, 3, 3);
+        ctx.fillRect(o.x + o.width - 8, o.y + 5, 3, 3);
+      }
       if (o.label) {
         ctx.fillStyle = '#e2e8f0'; ctx.font = 'bold 10px "Share Tech Mono"';
-        ctx.fillText(o.label, o.x + 10, o.y + 22);
+        ctx.fillText(o.label, o.x + 10, o.y + 20);
       }
     });
   }
 
+  // 2.5D Destructible Breach Doors
   if (typeof Dimensions !== 'undefined' && Dimensions.destructibleDoors) {
     Dimensions.destructibleDoors.forEach(d => {
-      if (!d.shattered) {
-        ctx.fillStyle = '#4c0519'; ctx.fillRect(d.x, d.y, d.width, d.height);
+      if (!d.shattered && isRectInView(d.x, d.y, d.width, d.height, 40)) {
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+        ctx.fillRect(d.x + 5, d.y + 6, d.width, d.height);
+        ctx.fillStyle = '#2d0611';
+        ctx.fillRect(d.x, d.y + d.height - 8, d.width, 8);
+        ctx.fillStyle = '#5c0c24';
+        ctx.fillRect(d.x, d.y, d.width, Math.max(4, d.height - 8));
         ctx.strokeStyle = '#ff003c'; ctx.lineWidth = 2.5; ctx.strokeRect(d.x, d.y, d.width, d.height);
         ctx.fillStyle = '#ff003c'; ctx.font = 'bold 9px "Share Tech Mono"';
-        ctx.fillText(`BREACH [${d.hp} HP]`, d.x + 8, d.y + 20);
+        ctx.fillText(`BREACH [${d.hp} HP]`, d.x + 8, d.y + 18);
       }
     });
   }
@@ -686,6 +782,68 @@ function drawWasteland() {
   drawPortal(3120, 150, '#ec4899', '#facc15', "NEURAL EXTRACTION GATE [100 TAPES]");
 
   drawPortalsAndEntities('wasteland');
+}
+
+// Dynamic Additive Light Map for Wasteland (Tier-1 Procedural Lighting, strictly culled)
+function drawWastelandLighting() {
+  const now = Date.now();
+  const addLight = (lx, ly, rad, r, g, b, alpha) => {
+    if (!isRectInView(lx - rad, ly - rad, rad * 2, rad * 2, 20)) return;
+    const grad = ctx.createRadialGradient(lx, ly, 4, lx, ly, rad);
+    grad.addColorStop(0, `rgba(${r},${g},${b},${alpha})`);
+    grad.addColorStop(1, `rgba(${r},${g},${b},0)`);
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(lx, ly, rad, 0, Math.PI * 2);
+    ctx.fill();
+  };
+
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+
+  // World landmarks
+  const flicker = 0.92 + Math.sin(now * 0.011) * 0.08;
+  addLight(2300, 2900, 260 * flicker, 251, 146, 60, 0.24);  // Conner Cade Bonfire
+  addLight(950, 4020, 240 * flicker, 249, 115, 22, 0.24);   // Furnace Reactor
+  addLight(2100, 460, 170, 74, 222, 128, 0.18);             // Rust Sanctuary Bio-Pod
+  addLight(3185, 1358, 160, 0, 240, 255, 0.18);             // Void Mainframe
+  addLight(5550, 3800, 220, 244, 63, 94, 0.20);             // Apex Signal Spire
+  addLight(690, 1060, 130, 168, 85, 247, 0.18);             // Retrocade Portal
+  addLight(3210, 200, 160, 236, 72, 153, 0.20);             // End Nirvana Gate
+
+  // Live Combat Lights
+  if (typeof Combat !== 'undefined') {
+    if (Combat.explosions) {
+      Combat.explosions.forEach(exp => {
+        const a = Math.max(0, exp.life / (exp.maxLife || 24)) * 0.30;
+        addLight(exp.x, exp.y, Math.max(30, exp.radius * 1.4), 0, 240, 255, a);
+      });
+    }
+    if (Combat.muzzleFlashes) {
+      Combat.muzzleFlashes.forEach(mf => {
+        addLight(mf.x, mf.y, 70, 255, 255, 255, 0.22);
+      });
+    }
+    if (Combat.projectiles) {
+      Combat.projectiles.forEach(p => {
+        addLight(p.x, p.y, p.isCharged ? 95 : 42, 0, 240, 255, p.isCharged ? 0.24 : 0.13);
+      });
+    }
+    if (Combat.meleeSlashes && Combat.meleeSlashes.length > 0 && window.Entities && Entities.player) {
+      addLight(Entities.player.x + 13, Entities.player.y + 19, 120, 250, 204, 21, 0.16);
+    }
+  }
+
+  // World Boss Auras
+  if (window.Entities && Entities.hostileNpcs) {
+    Entities.hostileNpcs.forEach(n => {
+      if (n.alive && (n.dim || 'wasteland') === 'wasteland' && n.tier === 'boss') {
+        addLight(n.x + n.width / 2, n.y + n.height / 2, 115, 255, 0, 60, 0.16);
+      }
+    });
+  }
+
+  ctx.restore();
 }
 
 // =========================================================================
@@ -1336,6 +1494,16 @@ function drawRainOverlay() {
     ctx.stroke();
   });
 
+  // Drifting glowing Wasteland ash/ember motes
+  const emberT = Date.now() * 0.001;
+  for (let e = 0; e < 42; e++) {
+    const ex = ((e * 137 + emberT * (18 + (e % 5) * 6)) % (canvas.width + 40)) - 20;
+    const ey = canvas.height - (((e * 89 + emberT * (24 + (e % 4) * 7)) % (canvas.height + 40)) - 20);
+    ctx.fillStyle = (e % 3 === 0) ? 'rgba(0, 240, 255, 0.45)' : 'rgba(251, 146, 60, 0.55)';
+    const esz = (e % 4 === 0) ? 2.6 : 1.7;
+    ctx.fillRect(ex, ey, esz, esz);
+  }
+
   ctx.restore();
 }
 
@@ -1481,7 +1649,46 @@ function drawPortalsAndEntities(dim) {
     });
   }
 
-  // Wasteland & Horizon Enemies (With White Hit-Flash)
+  // Persistent Combat Ground Decals (Scorch Marks, Craters, Slash Burns)
+  if (typeof Combat !== 'undefined' && Combat.groundDecals && Combat.groundDecals.length > 0) {
+    Combat.groundDecals.forEach(dc => {
+      if (!isRectInView(dc.x - dc.radius, dc.y - dc.radius, dc.radius * 2, dc.radius * 2, 20)) return;
+      const alpha = Math.min(0.62, (dc.life / (dc.maxLife || 360)) * 0.72);
+      ctx.save();
+      ctx.translate(dc.x, dc.y);
+      ctx.globalAlpha = alpha;
+      if (dc.kind === 'slash_burn') {
+        ctx.rotate(dc.angle);
+        ctx.fillStyle = '#090b10';
+        ctx.fillRect(-dc.radius, -4, dc.radius * 2, 8);
+        ctx.strokeStyle = dc.color;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(-dc.radius * 0.9, 0);
+        ctx.lineTo(dc.radius * 0.9, 0);
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = 'rgba(8, 10, 16, 0.72)';
+        ctx.beginPath();
+        ctx.ellipse(0, 0, dc.radius, dc.radius * 0.65, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = dc.color;
+        ctx.lineWidth = 1.2;
+        if (dc.kind === 'crater') {
+          for (let k = 0; k < 5; k++) {
+            const ca = dc.angle + k * 1.25;
+            ctx.beginPath();
+            ctx.moveTo(Math.cos(ca) * 4, Math.sin(ca) * 3);
+            ctx.lineTo(Math.cos(ca) * dc.radius * 1.05, Math.sin(ca) * dc.radius * 0.7);
+            ctx.stroke();
+          }
+        }
+      }
+      ctx.restore();
+    });
+  }
+
+  // Wasteland & Horizon Enemies (With Hit-Flash, Squash-Stretch, Poise Bar & Stagger Stars)
   if ((dim === 'wasteland' || dim === 'horizon') && typeof Entities !== 'undefined' && Entities.hostileNpcs) {
     Entities.hostileNpcs.forEach(n => {
       if (!n.alive || (n.dim || 'wasteland') !== dim) return;
@@ -1489,6 +1696,8 @@ function drawPortalsAndEntities(dim) {
       const coatCol = isHit ? '#ffffff' : n.coat;
       const visorCol = isHit ? '#00f0ff' : n.visor;
       const pantsCol = isHit ? '#e2e8f0' : n.pants;
+      const isStaggered = (n.staggerTimer || 0) > 0;
+      const cState = { hitSquash: n.hitSquash || 0, staggered: isStaggered, kbVx: n.knockbackVx || 0 };
 
       if (n.tier === 'boss') {
         const isCreator = n.id === 'boss_creator';
@@ -1512,29 +1721,81 @@ function drawPortalsAndEntities(dim) {
           }
           ctx.restore();
         }
-        drawPixelCharacter(n.x, n.y, coatCol, visorCol, pantsCol, 'down', true, Date.now() * 0.02, isCreator ? 1.55 : 1.4, false);
+        drawPixelCharacter(n.x, n.y, coatCol, visorCol, pantsCol, 'down', !isStaggered, Date.now() * 0.02, isCreator ? 1.55 : 1.4, false, null, cState);
         const barW = n.width + (isCreator ? 74 : 50);
         const barX = n.x - (isCreator ? 37 : 25);
         ctx.fillStyle = '#000'; ctx.fillRect(barX, n.y - 20, barW, 8);
         ctx.fillStyle = isHit ? '#ffffff' : (isCreator ? (n.phase === 3 ? '#facc15' : (n.phase === 2 ? '#00f0ff' : '#ec4899')) : '#ff003c');
         ctx.fillRect(barX, n.y - 20, barW * Math.max(0, n.hp / n.maxHp), 8);
         ctx.strokeStyle = '#fff'; ctx.lineWidth = 1; ctx.strokeRect(barX, n.y - 20, barW, 8);
+        // Boss Poise Bar
+        if (typeof n.maxPoise === 'number' && n.maxPoise > 0) {
+          ctx.fillStyle = 'rgba(0,0,0,0.8)'; ctx.fillRect(barX, n.y - 11, barW, 3);
+          ctx.fillStyle = isStaggered ? '#facc15' : '#00f0ff';
+          ctx.fillRect(barX, n.y - 11, barW * (isStaggered ? 1 : Math.max(0, (n.poise || 0) / n.maxPoise)), 3);
+        }
         ctx.fillStyle = '#fff'; ctx.font = 'bold 10px "Share Tech Mono"';
         ctx.fillText(n.name, barX - 4, n.y - 25);
       } else if (n.tier === 'mid') {
-        drawPixelCharacter(n.x, n.y, coatCol, visorCol, pantsCol, 'down', true, Date.now() * 0.02, 1.15, false);
+        drawPixelCharacter(n.x, n.y, coatCol, visorCol, pantsCol, 'down', !isStaggered, Date.now() * 0.02, 1.15, false, null, cState);
         ctx.fillStyle = visorCol;
         ctx.fillRect(n.x - 3, n.y + 12, 4, 8);
         ctx.fillRect(n.x + n.width - 1, n.y + 12, 4, 8);
         ctx.fillStyle = n.questId ? '#facc15' : '#ffffff'; ctx.font = '8px "Share Tech Mono"';
-        ctx.fillText(n.questId ? `[QUEST] ${n.name}` : n.name, n.x - 10, n.y - 6);
+        ctx.fillText(n.questId ? `[QUEST] ${n.name}` : n.name, n.x - 10, n.y - 10);
       } else {
-        drawPixelCharacter(n.x, n.y, coatCol, visorCol, pantsCol, 'down', true, Date.now() * 0.02, 1.0, false);
+        drawPixelCharacter(n.x, n.y, coatCol, visorCol, pantsCol, 'down', !isStaggered, Date.now() * 0.02, 1.0, false, null, cState);
         if (n.questId) {
           ctx.fillStyle = '#facc15'; ctx.font = 'bold 8px "Share Tech Mono"';
-          ctx.fillText(`[QUEST] ${n.name}`, n.x - 10, n.y - 6);
+          ctx.fillText(`[QUEST] ${n.name}`, n.x - 10, n.y - 10);
         }
       }
+
+      // Mini HP + Poise bars on damaged non-boss enemies
+      if (n.tier !== 'boss' && (n.hp < n.maxHp || isStaggered)) {
+        const bw = 34;
+        const bx = n.x + n.width / 2 - bw / 2;
+        ctx.fillStyle = '#000'; ctx.fillRect(bx, n.y - 7, bw, 4);
+        ctx.fillStyle = isHit ? '#fff' : '#ff003c';
+        ctx.fillRect(bx, n.y - 7, bw * Math.max(0, n.hp / n.maxHp), 4);
+        if (typeof n.maxPoise === 'number' && n.maxPoise > 0) {
+          ctx.fillStyle = isStaggered ? '#facc15' : '#00f0ff';
+          ctx.fillRect(bx, n.y - 3, bw * (isStaggered ? 1 : Math.max(0, (n.poise || 0) / n.maxPoise)), 2);
+        }
+      }
+
+      // Spinning Guard-Break Stagger Stars
+      if (isStaggered) {
+        const sAng = Date.now() * 0.012;
+        ctx.save();
+        ctx.fillStyle = '#facc15';
+        ctx.font = 'bold 10px "Share Tech Mono"';
+        ctx.textAlign = 'center';
+        for (let k = 0; k < 3; k++) {
+          const a = sAng + (k * Math.PI * 2) / 3;
+          ctx.fillText('✦', n.x + n.width / 2 + Math.cos(a) * 14, n.y - 14 + Math.sin(a) * 4);
+        }
+        ctx.restore();
+      }
+    });
+  }
+
+  // Bouncing 3D-Height Debris Shards (ground shadow + elevated spinning shard)
+  if (typeof Combat !== 'undefined' && Combat.debrisShards && Combat.debrisShards.length > 0) {
+    Combat.debrisShards.forEach(d => {
+      const ratio = Math.max(0, d.life / (d.maxLife || 60));
+      ctx.save();
+      ctx.globalAlpha = ratio * 0.4;
+      ctx.fillStyle = '#000000';
+      ctx.beginPath();
+      ctx.ellipse(d.x, d.y, d.size, d.size * 0.45, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = ratio;
+      ctx.translate(d.x, d.y - d.z);
+      ctx.rotate(d.rot);
+      ctx.fillStyle = d.color;
+      ctx.fillRect(-d.size / 2, -d.size / 2, d.size, d.size * 0.75);
+      ctx.restore();
     });
   }
 
@@ -2118,10 +2379,30 @@ function renderPlayerCallsign(ctx, px, py, handle, level = 1) {
   ctx.restore();
 }
 
-function drawPixelCharacter(px, py, coatColor, visorColor, pantsColor, direction, isMoving, animTimer, scale = 1.0, isPlayer = false, skinMeta = null) {
+function drawPixelCharacter(px, py, coatColor, visorColor, pantsColor, direction, isMoving, animTimer, scale = 1.0, isPlayer = false, skinMeta = null, combatState = null) {
   ctx.save();
   ctx.translate(px, py);
   ctx.scale(scale, scale);
+
+  // Volume-preserving squash-and-stretch on hit recoil + knockback tilt
+  if (combatState && combatState.hitSquash > 0.02) {
+    const sq = Math.min(1, combatState.hitSquash);
+    ctx.translate(13, 36);
+    ctx.scale(1 + sq * 0.28, 1 - sq * 0.20);
+    if (combatState.kbVx) {
+      ctx.rotate(Math.max(-0.22, Math.min(0.22, combatState.kbVx * 0.022)));
+    }
+    ctx.translate(-13, -36);
+  }
+  // Attack lunge lean on player melee swings
+  if (isPlayer && typeof Combat !== 'undefined' && (Date.now() - (Combat.lastWeaponSwingTime || 0)) < 180) {
+    const swingLean = direction === 'right' ? 0.14 : (direction === 'left' ? -0.14 : 0);
+    if (swingLean !== 0) {
+      ctx.translate(13, 34);
+      ctx.rotate(swingLean);
+      ctx.translate(-13, -34);
+    }
+  }
 
   const rarity = skinMeta && skinMeta.rarity ? skinMeta.rarity : 'common';
   const theme = skinMeta ? getSkinAnimationTheme(skinMeta) : 'standard';
@@ -2283,6 +2564,14 @@ function drawPortal(px, py, color1, color2, label) {
 }
 
 function gameLoop() {
+  // Decay camera directional kick & zoom-punch smoothly every render frame
+  camera.kickX *= 0.78;
+  camera.kickY *= 0.78;
+  camera.zoomPunch *= 0.82;
+  if (Math.abs(camera.kickX) < 0.05) camera.kickX = 0;
+  if (Math.abs(camera.kickY) < 0.05) camera.kickY = 0;
+  if (camera.zoomPunch < 0.001) camera.zoomPunch = 0;
+
   // Hit-Stop Micro-Freeze for Heavy Impacts & Parries
   if (typeof Combat !== 'undefined' && Combat.hitStopFrames > 0) {
     Combat.hitStopFrames--;
@@ -2291,8 +2580,16 @@ function gameLoop() {
     return;
   }
 
+  // Slow-Motion Kill-Cam / Perfect Phase (runs sim at half-rate, renders at full 60fps)
+  let skipSimForSlowMo = false;
+  if (typeof Combat !== 'undefined' && Combat.slowMoFrames > 0) {
+    Combat.slowMoFrames--;
+    Combat._slowMoTick = (Combat._slowMoTick + 1) % 2;
+    skipSimForSlowMo = (Combat._slowMoTick === 1);
+  }
+
   const worldPaused = !!(window.State && ((typeof State.isModalOpen === 'function' && State.isModalOpen()) || State.activeMiniGame));
-  if (!worldPaused) {
+  if (!worldPaused && !skipSimForSlowMo) {
     if (typeof Entities !== 'undefined' && Entities.update) Entities.update();
     if (typeof Combat !== 'undefined' && Combat.update) Combat.update();
   }

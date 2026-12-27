@@ -15,6 +15,8 @@ const Combat = {
   muzzleFlashes: [],
   dashGhosts: [],
   telegraphs: [],
+  groundDecals: [],
+  debrisShards: [],
 
   comboStep: 0,
   lastSlashTapTime: 0,
@@ -31,8 +33,10 @@ const Combat = {
   lastWeaponSwingTime: 0,
   lastWeaponColor: '#00f0ff',
 
-  // Hit-Stop Micro-Freeze Counter (Frames)
+  // Hit-Stop Micro-Freeze & Slow-Motion Kill-Cam Counters (Frames)
   hitStopFrames: 0,
+  slowMoFrames: 0,
+  _slowMoTick: 0,
 
   cancelHeldInputs() {
     this.isHoldingSlash = false;
@@ -54,7 +58,11 @@ const Combat = {
     this.muzzleFlashes = [];
     this.dashGhosts = [];
     this.telegraphs = [];
+    this.groundDecals = [];
+    this.debrisShards = [];
     this.hitStopFrames = 0;
+    this.slowMoFrames = 0;
+    this._slowMoTick = 0;
     this.cancelHeldInputs();
   },
 
@@ -133,6 +141,84 @@ const Combat = {
 
   triggerHitStop(frames = 2) {
     this.hitStopFrames = Math.max(this.hitStopFrames, frames);
+  },
+
+  triggerSlowMo(frames = 14) {
+    this.slowMoFrames = Math.max(this.slowMoFrames, frames);
+  },
+
+  spawnGroundDecal(x, y, kind = 'scorch', color = '#00f0ff', radius = 22, angle = 0) {
+    this.groundDecals.push({
+      x, y, kind, color,
+      radius: Math.max(10, radius),
+      angle: angle || Math.random() * Math.PI * 2,
+      life: 360,
+      maxLife: 360
+    });
+    while (this.groundDecals.length > 45) this.groundDecals.shift();
+  },
+
+  spawnDebris(x, y, color = '#00f0ff', count = 8, baseAngle = null) {
+    for (let i = 0; i < count; i++) {
+      const ang = baseAngle !== null
+        ? baseAngle + (Math.random() - 0.5) * 1.6
+        : Math.random() * Math.PI * 2;
+      const spd = 2.2 + Math.random() * 5.2;
+      this.debrisShards.push({
+        x, y,
+        z: 4 + Math.random() * 6,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd,
+        vz: 2.2 + Math.random() * 3.2,
+        size: 2.2 + Math.random() * 2.6,
+        rot: Math.random() * Math.PI * 2,
+        vrot: (Math.random() - 0.5) * 0.42,
+        color: i % 3 === 0 ? '#ffffff' : color,
+        bounces: 0,
+        life: 42 + Math.floor(Math.random() * 18),
+        maxLife: 60
+      });
+    }
+    while (this.debrisShards.length > 80) this.debrisShards.shift();
+  },
+
+  lungePlayer(dir, distPx = 6) {
+    if (!window.Entities || !Entities.player || !distPx) return;
+    const p = Entities.player;
+    let dx = 0, dy = 0;
+    if (dir === 'up') dy = -1;
+    else if (dir === 'down') dy = 1;
+    else if (dir === 'left') dx = -1;
+    else if (dir === 'right') dx = 1;
+    else return;
+
+    const obstacles = (window.Dimensions && typeof Dimensions.getActiveObstacles === 'function')
+      ? Dimensions.getActiveObstacles()
+      : [];
+    const doors = (window.State && State.currentDimension === 'wasteland' && window.Dimensions && Dimensions.destructibleDoors)
+      ? Dimensions.destructibleDoors.filter(d => !d.shattered)
+      : [];
+    const cfg = (window.State && State.DIMENSIONS) ? State.DIMENSIONS[State.currentDimension] : null;
+
+    const stepX = dx * distPx;
+    const stepY = dy * distPx;
+    const boxX = { x: p.x + stepX, y: p.y, width: p.width, height: p.height };
+    const boxY = { x: p.x, y: p.y + stepY, width: p.width, height: p.height };
+    let blockedX = false, blockedY = false;
+    for (let o of obstacles) {
+      if (this.checkCollision(boxX, o)) blockedX = true;
+      if (this.checkCollision(boxY, o)) blockedY = true;
+    }
+    for (let d of doors) {
+      if (this.checkCollision(boxX, d)) blockedX = true;
+      if (this.checkCollision(boxY, d)) blockedY = true;
+    }
+    if (!blockedX) p.x += stepX;
+    if (!blockedY) p.y += stepY;
+    if (cfg) {
+      p.x = Math.max(10, Math.min(cfg.width - p.width - 10, p.x));
+      p.y = Math.max(10, Math.min(cfg.height - p.height - 10, p.y));
+    }
   },
 
   spawnHitSparks(x, y, color = '#00f0ff', count = 12, baseAngle = null) {
@@ -292,9 +378,9 @@ const Combat = {
             dashedIds.add(npc.id);
             dashHits++;
             npc.hitFlash = 5;
-            const knockDir = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up');
-            this.spawnHitSparks(npc.x + npc.width / 2, npc.y + npc.height / 2, dashTrailCol, hasPhaseBlade ? 16 : 10, Math.atan2(dy, dx));
-            Entities.damageNpc(npc, dashDmg, knockDir);
+            const knockAngle = Math.atan2(dy, dx);
+            this.spawnHitSparks(npc.x + npc.width / 2, npc.y + npc.height / 2, dashTrailCol, hasPhaseBlade ? 16 : 10, knockAngle);
+            Entities.damageNpc(npc, dashDmg, knockAngle, hasPhaseBlade ? 1.85 : 1.5);
             this.spawnDamageNumber(npc.x + npc.width / 2, npc.y - 12, `⚡${dashDmg}`, dashTrailCol, hasPhaseBlade);
           }
         }
@@ -306,7 +392,9 @@ const Combat = {
             dashedIds.add(dummy.id);
             dashHits++;
             dummy.hitFlash = 5;
+            dummy.hitSquash = 0.85;
             this.spawnHitSparks(dummy.x + dummy.width / 2, dummy.y + dummy.height / 2, dashTrailCol, 12, Math.atan2(dy, dx));
+            this.spawnDebris(dummy.x + dummy.width / 2, dummy.y + dummy.height / 2, dashTrailCol, 5, Math.atan2(dy, dx));
             this.spawnDamageNumber(dummy.x + dummy.width / 2, dummy.y - 12, `⚡${dashDmg}`, dashTrailCol, hasPhaseBlade);
           }
         }
@@ -315,7 +403,10 @@ const Combat = {
 
     if (dashHits > 0) {
       if (window.AudioEngine && typeof AudioEngine.playSfx === 'function') AudioEngine.playSfx(hasPhaseBlade ? 'beat_crit' : 'slash');
-      this.triggerHitStop(2);
+      this.triggerHitStop(3);
+      if (window.camera && typeof window.camera.triggerPunch === 'function') {
+        window.camera.triggerPunch(dx, dy, 6, 0.03);
+      }
       this.addStylePoints(14 * dashHits, dashHits);
       this.meleeSlashes.push({
         x: p.x + p.width / 2, y: p.y + p.height / 2,
@@ -339,6 +430,11 @@ const Combat = {
       p.hp = Math.min(p.maxHp, p.hp + 8);
       if (typeof Entities.updatePlayerHealthUI === 'function') Entities.updatePlayerHealthUI();
       this.addStylePoints(18, 1);
+      this.triggerHitStop(4);
+      this.triggerSlowMo(12);
+      if (window.camera && typeof window.camera.triggerPunch === 'function') {
+        window.camera.triggerPunch(0, 0, 5, 0.04);
+      }
       if (window.AudioEngine && typeof AudioEngine.playSfx === 'function') AudioEngine.playSfx('beat_crit');
       this.spawnDamageNumber(p.x + p.width / 2, p.y - 18, "⚡ PERFECT PHASE +8 HP", '#00f0ff', true);
     }
@@ -533,7 +629,10 @@ const Combat = {
       if (window.AudioEngine && typeof AudioEngine.playSfx === 'function') {
         AudioEngine.playSfx('deflect');
       }
-      this.triggerHitStop(2);
+      this.triggerHitStop(5);
+      if (window.camera && typeof window.camera.triggerPunch === 'function') {
+        window.camera.triggerPunch(0, 0, 6, 0.035);
+      }
       this.addStylePoints(14 * deflectedCount, deflectedCount);
       if (window.Entities && Entities.player) {
         this.spawnDamageNumber(Entities.player.x + 13, Entities.player.y - 18, `⚔️ PARRY x${deflectedCount}!`, '#00f0ff', true);
@@ -563,6 +662,7 @@ const Combat = {
     const sfxToPlay = isBeatSync ? 'beat_crit' : 'slash';
 
     if (step === 0) {
+      this.lungePlayer(p.direction, 5);
       if (window.AudioEngine && typeof AudioEngine.playSfx === 'function') AudioEngine.playSfx(sfxToPlay);
       const dmg = Math.round(35 * dmgMult);
       const col = isBeatSync ? '#facc15' : palette.secondary;
@@ -573,8 +673,9 @@ const Combat = {
         radius: 42, life: 11, maxLife: 11, damage: dmg, isBeatSync
       });
       this.deflectEnemyProjectiles(slashX, slashY, 52);
-      this.checkMeleeHits(slashX, slashY, 52, dmg, isBeatSync, p.direction, false);
+      this.checkMeleeHits(slashX, slashY, 52, dmg, isBeatSync, 'radial', false, 0.9, 2, 3, 0);
     } else if (step === 1) {
+      this.lungePlayer(p.direction, 6);
       if (window.AudioEngine && typeof AudioEngine.playSfx === 'function') AudioEngine.playSfx(sfxToPlay);
       const dmg = Math.round(50 * dmgMult);
       const col = isBeatSync ? '#facc15' : palette.primary;
@@ -585,7 +686,7 @@ const Combat = {
         radius: 54, life: 13, maxLife: 13, damage: dmg, isBeatSync
       });
       this.deflectEnemyProjectiles(slashX, slashY, 60);
-      this.checkMeleeHits(slashX, slashY, 60, dmg, isBeatSync, p.direction, false);
+      this.checkMeleeHits(slashX, slashY, 60, dmg, isBeatSync, 'radial', false, 1.1, 2, 4, 0);
     } else if (step === 2) {
       if (window.AudioEngine && typeof AudioEngine.playSfx === 'function') AudioEngine.playSfx(sfxToPlay);
       const dmg = Math.round(75 * dmgMult);
@@ -597,10 +698,11 @@ const Combat = {
         radius: 68, life: 15, maxLife: 15, damage: dmg, isBeatSync
       });
       this.deflectEnemyProjectiles(p.x + p.width / 2, p.y + p.height / 2, 76);
-      this.checkMeleeHits(p.x + p.width / 2, p.y + p.height / 2, 76, dmg, isBeatSync, 'radial', false);
+      this.checkMeleeHits(p.x + p.width / 2, p.y + p.height / 2, 76, dmg, isBeatSync, 'radial', true, 1.45, 4, 5, 0.025);
     } else if (step === 3) {
+      this.lungePlayer(p.direction, 8);
       if (window.AudioEngine && typeof AudioEngine.playSfx === 'function') AudioEngine.playSfx(sfxToPlay);
-      if (window.State && typeof State.triggerScreenShake === 'function') State.triggerScreenShake(8, 15);
+      if (window.State && typeof State.triggerScreenShake === 'function') State.triggerScreenShake(9, 16);
       const dmg = Math.round(100 * dmgMult);
       const col = '#facc15';
       this.lastWeaponColor = col;
@@ -610,8 +712,10 @@ const Combat = {
         radius: 82, life: 18, maxLife: 18, damage: dmg, isBeatSync
       });
       this.spawnHitSparks(slashX, slashY, col, 14);
+      this.spawnGroundDecal(slashX, slashY, 'crater', col, 32);
+      this.spawnDebris(slashX, slashY, col, 10);
       this.deflectEnemyProjectiles(slashX, slashY, 86);
-      this.checkMeleeHits(slashX, slashY, 86, dmg, true, p.direction, true);
+      this.checkMeleeHits(slashX, slashY, 86, dmg, true, 'radial', true, 2.1, 6, 8, 0.045);
     }
   },
 
@@ -635,14 +739,17 @@ const Combat = {
     this.lastWeaponSwingTime = Date.now();
     this.lastWeaponColor = palette.primary;
 
+    this.lungePlayer(p.direction, 8);
     if (window.AudioEngine && typeof AudioEngine.playSfx === 'function') AudioEngine.playSfx('slash');
     this.meleeSlashes.push({
       x: slashX, y: slashY, originX: p.x + p.width / 2, originY: p.y + p.height / 2,
       dir: p.direction, type: 'crescent_sweep', color: '#ff7700', secondaryColor: palette.primary,
       radius: 70, life: 16, maxLife: 16, damage: dmg, isBeatSync
     });
+    const burnAng = p.direction === 'up' || p.direction === 'down' ? Math.PI * 0.5 : 0;
+    this.spawnGroundDecal(slashX, slashY, 'slash_burn', '#ff7700', 26, burnAng);
     this.deflectEnemyProjectiles(slashX, slashY, 78);
-    this.checkMeleeHits(slashX, slashY, 78, dmg, true, p.direction, true);
+    this.checkMeleeHits(slashX, slashY, 78, dmg, true, 'radial', true, 1.85, 5, 7, 0.035);
   },
 
   executeDevastatingChargeSlash() {
@@ -678,6 +785,8 @@ const Combat = {
       isSubWaveform: true, life: 32, maxLife: 32
     });
     this.spawnHitSparks(slashX, slashY, waveColor, 22);
+    this.spawnGroundDecal(slashX, slashY, 'crater', waveColor, 54);
+    this.spawnDebris(slashX, slashY, waveColor, 18);
     this.deflectEnemyProjectiles(slashX, slashY, aoeRadius);
 
     let hitAny = false;
@@ -688,11 +797,9 @@ const Combat = {
           if (dist <= aoeRadius) {
             hitAny = true;
             const angle = Math.atan2((n.y + n.height / 2) - slashY, (n.x + n.width / 2) - slashX);
-            const knockDir = Math.abs(Math.cos(angle)) > Math.abs(Math.sin(angle))
-              ? (Math.cos(angle) > 0 ? 'right' : 'left') : (Math.sin(angle) > 0 ? 'down' : 'up');
             n.hitFlash = 5;
             this.spawnHitSparks(n.x + n.width / 2, n.y + n.height / 2, waveColor, 10, angle);
-            Entities.damageNpc(n, dmg, knockDir);
+            Entities.damageNpc(n, dmg, angle, 2.8);
             this.spawnDamageNumber(n.x + n.width / 2, n.y - 12, dmg, waveColor, true, isBeatSync);
           }
         }
@@ -700,7 +807,11 @@ const Combat = {
     }
 
     if (hitAny) {
-      this.triggerHitStop(3);
+      this.triggerHitStop(8);
+      this.triggerSlowMo(14);
+      if (window.camera && typeof window.camera.triggerPunch === 'function') {
+        window.camera.triggerPunch(0, 0, 10, 0.065);
+      }
       this.addStylePoints(22, 2);
     }
 
@@ -708,7 +819,9 @@ const Combat = {
       Entities.trainingDummies.forEach(d => {
         if (Math.hypot((d.x + d.width / 2) - slashX, (d.y + d.height / 2) - slashY) <= aoeRadius) {
           d.hitFlash = 5;
+          d.hitSquash = 1.0;
           this.spawnHitSparks(d.x + d.width / 2, d.y + d.height / 2, waveColor, 12);
+          this.spawnDebris(d.x + d.width / 2, d.y + d.height / 2, waveColor, 8);
           this.addStylePoints(12, 1);
           this.spawnDamageNumber(d.x + d.width / 2, d.y - 12, dmg, waveColor, true, isBeatSync);
         }
@@ -721,9 +834,10 @@ const Combat = {
     }
   },
 
-  checkMeleeHits(hitX, hitY, hitRadius, damage, isCharged, knockDirMode, isHeavy = false) {
+  checkMeleeHits(hitX, hitY, hitRadius, damage, isCharged, knockDirMode, isHeavy = false, hitWeight = 1.0, hitStopOverride = 0, kickMag = 0, zoomAdd = 0) {
     const palette = this.getActiveSkinPalette();
     let hitCount = 0;
+    let avgDx = 0, avgDy = 0;
 
     let realEnemyHits = 0;
     if (window.State && (State.currentDimension === 'wasteland' || State.currentDimension === 'horizon') && Entities.hostileNpcs) {
@@ -733,15 +847,14 @@ const Combat = {
           if (dist <= hitRadius) {
             hitCount++;
             realEnemyHits++;
-            let actualKnockDir = knockDirMode;
             const angle = Math.atan2((npc.y + npc.height / 2) - hitY, (npc.x + npc.width / 2) - hitX);
-            if (knockDirMode === 'radial') {
-              actualKnockDir = Math.abs(Math.cos(angle)) > Math.abs(Math.sin(angle))
-                ? (Math.cos(angle) > 0 ? 'right' : 'left') : (Math.sin(angle) > 0 ? 'down' : 'up');
-            }
+            avgDx += Math.cos(angle);
+            avgDy += Math.sin(angle);
+            const knockArg = (knockDirMode === 'radial' || !knockDirMode) ? angle : knockDirMode;
             npc.hitFlash = 4;
             this.spawnHitSparks(npc.x + npc.width / 2, npc.y + npc.height / 2, palette.primary, isHeavy ? 14 : 8, angle);
-            Entities.damageNpc(npc, damage, actualKnockDir);
+            if (isHeavy) this.spawnDebris(npc.x + npc.width / 2, npc.y + npc.height / 2, palette.primary, 5, angle);
+            Entities.damageNpc(npc, damage, knockArg, hitWeight);
             this.spawnDamageNumber(npc.x + npc.width / 2, npc.y - 8, damage, isCharged ? '#facc15' : '#ffffff', isCharged);
           }
         }
@@ -763,8 +876,12 @@ const Combat = {
         if (Math.hypot((dummy.x + dummy.width / 2) - hitX, (dummy.y + dummy.height / 2) - hitY) <= hitRadius) {
           hitCount++;
           dummy.hitFlash = 4;
-          this.spawnHitSparks(dummy.x + dummy.width / 2, dummy.y + dummy.height / 2, palette.primary, 10);
-          if (window.AudioEngine && typeof AudioEngine.playSfx === 'function') AudioEngine.playSfx('stomp');
+          dummy.hitSquash = Math.min(1.0, 0.45 + hitWeight * 0.35);
+          this.spawnHitSparks(dummy.x + dummy.width / 2, dummy.y + dummy.height / 2, palette.primary, isHeavy ? 14 : 10);
+          this.spawnDebris(dummy.x + dummy.width / 2, dummy.y + dummy.height / 2, palette.primary, isHeavy ? 6 : 3);
+          if (window.AudioEngine && typeof AudioEngine.playImpactSfx === 'function') {
+            AudioEngine.playImpactSfx(hitWeight >= 1.4 ? 'heavy' : 'light');
+          }
           this.spawnDamageNumber(dummy.x + dummy.width / 2, dummy.y - 8, damage, isCharged ? '#facc15' : '#00f0ff', isCharged);
         }
       });
@@ -772,7 +889,11 @@ const Combat = {
 
     if (hitCount > 0) {
       this.addStylePoints((isCharged ? 12 : 8) * hitCount, hitCount);
-      if (isHeavy) this.triggerHitStop(2);
+      if (hitStopOverride > 0) this.triggerHitStop(hitStopOverride);
+      else if (isHeavy) this.triggerHitStop(3);
+      if (window.camera && typeof window.camera.triggerPunch === 'function' && (kickMag > 0 || zoomAdd > 0)) {
+        window.camera.triggerPunch(avgDx, avgDy, kickMag, zoomAdd);
+      }
     }
   },
 
@@ -961,10 +1082,11 @@ const Combat = {
         if (!hit && window.Entities && Entities.hostileNpcs) {
           for (let npc of Entities.hostileNpcs) {
             if (npc.alive && (npc.dim || 'wasteland') === State.currentDimension && this.checkCollision(pBox, npc)) {
+              const boltAng = Math.atan2(p.vy, p.vx);
               npc.hitFlash = 4;
-              this.spawnHitSparks(p.x, p.y, p.color || '#00f0ff', p.isCharged ? 16 : 9, Math.atan2(p.vy, p.vx));
+              this.spawnHitSparks(p.x, p.y, p.color || '#00f0ff', p.isCharged ? 16 : 9, boltAng);
               this.addStylePoints(p.isCharged ? 14 : (p.isDeflected ? 18 : 6), 1);
-              Entities.damageNpc(npc, p.damage, p.vx > 0 ? 'right' : 'left');
+              Entities.damageNpc(npc, p.damage, boltAng, p.isCharged ? 1.9 : (p.isDeflected ? 1.6 : 0.75));
               this.spawnDamageNumber(npc.x + npc.width / 2, npc.y - 10, p.damage, p.isCharged ? '#00f0ff' : '#facc15', p.isCharged || p.isDeflected, p.isBeatSync);
               hit = true; break;
             }
@@ -976,9 +1098,11 @@ const Combat = {
         for (let dummy of Entities.trainingDummies) {
           if (this.checkCollision(pBox, dummy)) {
             dummy.hitFlash = 4;
+            dummy.hitSquash = p.isCharged ? 0.95 : 0.6;
             this.spawnHitSparks(p.x, p.y, p.color || '#00f0ff', 10, Math.atan2(p.vy, p.vx));
+            this.spawnDebris(p.x, p.y, p.color || '#00f0ff', p.isCharged ? 7 : 3, Math.atan2(p.vy, p.vx));
             this.addStylePoints(6, 1);
-            if (window.AudioEngine && typeof AudioEngine.playSfx === 'function') AudioEngine.playSfx('stomp');
+            if (window.AudioEngine && typeof AudioEngine.playImpactSfx === 'function') AudioEngine.playImpactSfx(p.isCharged ? 'heavy' : 'light');
             this.spawnDamageNumber(dummy.x + dummy.width / 2, dummy.y - 10, p.damage, p.isCharged ? '#00f0ff' : '#facc15', p.isCharged, p.isBeatSync);
             hit = true; break;
           }
@@ -997,9 +1121,14 @@ const Combat = {
 
       if (hit) {
         if (p.isCharged) {
-          if (window.AudioEngine && typeof AudioEngine.playSfx === 'function') AudioEngine.playSfx('stomp');
-          if (window.State && typeof State.triggerScreenShake === 'function') State.triggerScreenShake(10, 18);
-          this.triggerHitStop(2);
+          if (window.AudioEngine && typeof AudioEngine.playImpactSfx === 'function') AudioEngine.playImpactSfx('heavy');
+          if (window.State && typeof State.triggerScreenShake === 'function') State.triggerScreenShake(11, 18);
+          this.triggerHitStop(4);
+          if (window.camera && typeof window.camera.triggerPunch === 'function') {
+            window.camera.triggerPunch(p.vx, p.vy, 7, 0.035);
+          }
+          this.spawnGroundDecal(p.x, p.y, 'crater', p.color || '#00f0ff', 36);
+          this.spawnDebris(p.x, p.y, p.color || '#00f0ff', 10);
           this.explosions.push({
             x: p.x, y: p.y, radius: 10, maxRadius: p.aoeRadius,
             color: p.color || '#00f0ff', secondaryColor: p.trailColor || '#ec4899',
@@ -1008,8 +1137,9 @@ const Combat = {
           if (isCombatDim && window.Entities && Entities.hostileNpcs) {
             Entities.hostileNpcs.forEach(n => {
               if (n.alive && (n.dim || 'wasteland') === State.currentDimension && Math.hypot((n.x + n.width / 2) - p.x, (n.y + n.height / 2) - p.y) <= p.aoeRadius) {
+                const expAng = Math.atan2((n.y + n.height / 2) - p.y, (n.x + n.width / 2) - p.x);
                 n.hitFlash = 4;
-                Entities.damageNpc(n, Math.round(p.damage * 0.7), 'down');
+                Entities.damageNpc(n, Math.round(p.damage * 0.7), expAng, 1.9);
                 this.spawnDamageNumber(n.x + n.width / 2, n.y - 8, Math.round(p.damage * 0.7), p.color || '#00f0ff', true);
               }
             });
@@ -1151,6 +1281,38 @@ const Combat = {
       fn.y -= 0.9; 
       fn.life--;
       if (fn.life <= 0) this.floatingNumbers.splice(i, 1);
+    }
+
+    // Bouncing 3D-height debris shards
+    for (let i = this.debrisShards.length - 1; i >= 0; i--) {
+      const d = this.debrisShards[i];
+      d.x += d.vx;
+      d.y += d.vy;
+      d.z += d.vz;
+      d.vz -= 0.34;
+      d.rot += d.vrot;
+      if (d.z <= 0) {
+        d.z = 0;
+        if (d.bounces < 2 && Math.abs(d.vz) > 0.8) {
+          d.vz = -d.vz * 0.48;
+          d.vx *= 0.72;
+          d.vy *= 0.72;
+          d.bounces++;
+        } else {
+          d.vx *= 0.80;
+          d.vy *= 0.80;
+          d.vz = 0;
+          d.vrot *= 0.75;
+        }
+      }
+      d.life--;
+      if (d.life <= 0) this.debrisShards.splice(i, 1);
+    }
+
+    // Persistent fading ground decals (scorch marks, craters, slash burns)
+    for (let i = this.groundDecals.length - 1; i >= 0; i--) {
+      this.groundDecals[i].life--;
+      if (this.groundDecals[i].life <= 0) this.groundDecals.splice(i, 1);
     }
   },
 
