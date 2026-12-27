@@ -230,15 +230,75 @@ const LowlifeDaw = {
 
   copyPatternToNext() {
     if (!window.DawEngine) return;
-    DawEngine.pushUndo();
+    const dstIdx = (DawEngine.activePattern + 1) % DawEngine.NUM_PATTERNS;
+    this.copyPatternTo(dstIdx);
+  },
+
+  copyPatternTo(dstIdx) {
+    if (!window.DawEngine) return;
     const p = DawEngine.ensureProject();
     const srcIdx = DawEngine.activePattern;
-    const dstIdx = (srcIdx + 1) % DawEngine.NUM_PATTERNS;
-    p.patterns[dstIdx] = JSON.parse(JSON.stringify(p.patterns[srcIdx]));
-    DawEngine.activePattern = dstIdx;
+    const target = Math.max(0, Math.min(DawEngine.NUM_PATTERNS - 1, Number(dstIdx) || 0));
+    if (target === srcIdx) return;
+    DawEngine.pushUndo();
+    p.patterns[target] = JSON.parse(JSON.stringify(p.patterns[srcIdx]));
+    DawEngine.activePattern = target;
     this.renderTransport();
     this.renderActiveTab();
-    if (window.State) State.showToast(`COPIED P${srcIdx + 1} → P${dstIdx + 1} ✓`);
+    if (window.State) State.showToast(`COPIED P${srcIdx + 1} → P${target + 1} ✓`);
+  },
+
+  shiftChannelSteps(dir) {
+    if (!window.DawEngine) return;
+    DawEngine.pushUndo();
+    const pat = DawEngine.ensureProject().patterns[DawEngine.activePattern];
+    const row = pat.steps[this.selectedChannel];
+    if (!row || !row.length) return;
+    if (dir < 0) {
+      const first = row.shift();
+      row.push(first);
+    } else {
+      const last = row.pop();
+      row.unshift(last);
+    }
+    this.renderActiveTab();
+  },
+
+  fillOffbeat() {
+    if (!window.DawEngine) return;
+    DawEngine.pushUndo();
+    const pat = DawEngine.ensureProject().patterns[DawEngine.activePattern];
+    for (let s = 0; s < DawEngine.NUM_STEPS; s++) {
+      pat.steps[this.selectedChannel][s] = (s % 4 === 2) ? 0.90 : 0;
+    }
+    DawEngine.audition(this.selectedChannel);
+    this.renderActiveTab();
+  },
+
+  transposeNotes(semitones) {
+    if (!window.DawEngine) return;
+    const pat = DawEngine.ensureProject().patterns[DawEngine.activePattern];
+    const list = pat.notes[this.selectedChannel];
+    if (!list || !list.length) {
+      if (window.State) State.showToast('NO NOTES TO TRANSPOSE');
+      return;
+    }
+    DawEngine.pushUndo();
+    list.forEach(n => {
+      n.midi = Math.max(24, Math.min(96, n.midi + semitones));
+    });
+    DawEngine.audition(this.selectedChannel, list[0].midi, 0.28);
+    this.renderActiveTab();
+  },
+
+  unmuteAll() {
+    if (!window.DawEngine) return;
+    DawEngine.ensureProject().channels.forEach(ch => {
+      ch.mute = false;
+      ch.solo = false;
+    });
+    this.renderActiveTab();
+    if (window.State) State.showToast('ALL CHANNELS UNMUTED ✓');
   },
 
   loadPreset(presetId) {
@@ -397,7 +457,7 @@ const LowlifeDaw = {
 
         <div class="flex items-center gap-1 shrink-0">
           <select id="dawSlotSelect" onchange="LowlifeDaw.switchSlot(this.value)" class="bg-neutral-900 border border-neutral-700 text-amber-300 text-[9px] font-mono rounded px-1 py-0.5" title="Save Slot">
-            ${[0, 1, 2, 3].map(s => `<option value="${s}" ${DawEngine.activeSlot === s ? 'selected' : ''}>S${s + 1}</option>`).join('')}
+            ${[0, 1, 2, 3].map(s => `<option value="${s}" ${DawEngine.activeSlot === s ? 'selected' : ''}>S${s + 1}${DawEngine.hasSavedSlot(s) ? '*' : ''}</option>`).join('')}
           </select>
           <select id="dawPresetSelect" onchange="LowlifeDaw.loadPreset(this.value)" class="bg-neutral-900 border border-neutral-700 text-[#00f0ff] text-[9px] font-mono rounded px-1 py-0.5 max-w-[105px] sm:max-w-[140px]">
             <optgroup label="── OFFICIAL REMIX PACK ──">
@@ -443,18 +503,35 @@ const LowlifeDaw = {
     const p = DawEngine.ensureProject();
     const pat = p.patterns[DawEngine.activePattern];
 
+    const anyMutedOrSolo = p.channels.some(c => c.mute || c.solo);
+    const copyTargets = [0, 1, 2, 3].filter(i => i !== DawEngine.activePattern).map(i =>
+      `<button onclick="LowlifeDaw.copyPatternTo(${i})" class="px-1.5 py-0.5 rounded bg-neutral-800 border border-neutral-700 text-[8.5px] font-cyber font-bold active:scale-95" style="color:${DawEngine.PATTERN_COLORS[i]};">→P${i + 1}</button>`
+    ).join('');
+
     const quickTools = `
-      <div class="flex items-center justify-between gap-1.5 px-2 py-1.5 rounded-lg bg-black/70 border border-neutral-800 mb-1.5 font-mono text-[9px]">
-        <div class="flex items-center gap-1">
-          <button onclick="LowlifeDaw.fillChannel(2)" class="px-1.5 py-0.5 rounded bg-neutral-800 text-lime-300 font-cyber font-bold">2-ST</button>
-          <button onclick="LowlifeDaw.fillChannel(4)" class="px-1.5 py-0.5 rounded bg-neutral-800 text-cyan-300 font-cyber font-bold">4-ST</button>
-          <button onclick="LowlifeDaw.clearChannel()" class="px-1.5 py-0.5 rounded bg-neutral-800 text-rose-300 font-cyber font-bold">CLR</button>
-          <button onclick="LowlifeDaw.clearPattern()" class="px-1.5 py-0.5 rounded bg-rose-950/60 border border-rose-500/40 text-rose-300 font-cyber font-bold">CLR P${DawEngine.activePattern + 1}</button>
+      <div class="space-y-1 px-2 py-1.5 rounded-lg bg-black/70 border border-neutral-800 mb-1.5 font-mono text-[9px]">
+        <div class="flex items-center justify-between gap-1 flex-wrap">
+          <div class="flex items-center gap-1 flex-wrap">
+            <button onclick="LowlifeDaw.fillChannel(2)" class="px-1.5 py-0.5 rounded bg-neutral-800 text-lime-300 font-cyber font-bold">2-ST</button>
+            <button onclick="LowlifeDaw.fillChannel(4)" class="px-1.5 py-0.5 rounded bg-neutral-800 text-cyan-300 font-cyber font-bold">4-ST</button>
+            <button onclick="LowlifeDaw.fillOffbeat()" class="px-1.5 py-0.5 rounded bg-neutral-800 text-purple-300 font-cyber font-bold">OFF</button>
+            <button onclick="LowlifeDaw.shiftChannelSteps(-1)" class="px-1.5 py-0.5 rounded bg-neutral-800 text-white font-bold" title="Shift Channel Steps Left">◀</button>
+            <button onclick="LowlifeDaw.shiftChannelSteps(1)" class="px-1.5 py-0.5 rounded bg-neutral-800 text-white font-bold" title="Shift Channel Steps Right">▶</button>
+            <button onclick="LowlifeDaw.clearChannel()" class="px-1.5 py-0.5 rounded bg-neutral-800 text-rose-300 font-cyber font-bold">CLR</button>
+            <button onclick="LowlifeDaw.clearPattern()" class="px-1.5 py-0.5 rounded bg-rose-950/60 border border-rose-500/40 text-rose-300 font-cyber font-bold">CLR P${DawEngine.activePattern + 1}</button>
+          </div>
+          <div class="flex items-center gap-1">
+            <span class="text-neutral-400">SWG</span>
+            <input type="range" min="0" max="50" value="${p.swing}" class="daw-slider w-14" oninput="LowlifeDaw.setSwing(this.value)">
+            <span id="dawSwingVal" class="text-lime-300 font-bold w-6 text-right">${Math.round(p.swing)}%</span>
+          </div>
         </div>
-        <div class="flex items-center gap-1">
-          <span class="text-neutral-400">SWG</span>
-          <input type="range" min="0" max="50" value="${p.swing}" class="daw-slider w-16" oninput="LowlifeDaw.setSwing(this.value)">
-          <span id="dawSwingVal" class="text-lime-300 font-bold w-6 text-right">${Math.round(p.swing)}%</span>
+        <div class="flex items-center justify-between gap-1 pt-1 border-t border-neutral-800/70">
+          <div class="flex items-center gap-1 flex-wrap">
+            <span class="text-neutral-400 text-[8.5px]">COPY P${DawEngine.activePattern + 1}:</span>
+            ${copyTargets}
+          </div>
+          ${anyMutedOrSolo ? `<button onclick="LowlifeDaw.unmuteAll()" class="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/60 text-amber-300 font-cyber font-bold text-[8.5px]">UNMUTE ALL</button>` : ''}
         </div>
       </div>
     `;
@@ -603,7 +680,9 @@ const LowlifeDaw = {
             <button onclick="LowlifeDaw.shiftOctave(-1)" class="px-1.5 py-0.5 rounded bg-neutral-800 text-white font-bold">OCT-</button>
             <span class="text-cyan-300 font-bold">C${this.pianoOctave}</span>
             <button onclick="LowlifeDaw.shiftOctave(1)" class="px-1.5 py-0.5 rounded bg-neutral-800 text-white font-bold">OCT+</button>
-            <select onchange="LowlifeDaw.noteLength=Number(this.value)||2" class="bg-neutral-900 border border-neutral-700 text-amber-300 rounded px-1 py-0.5 ml-1">
+            <button onclick="LowlifeDaw.transposeNotes(-12)" class="px-1 py-0.5 rounded bg-neutral-800 text-purple-300 font-bold" title="Transpose -1 Octave">-12</button>
+            <button onclick="LowlifeDaw.transposeNotes(12)" class="px-1 py-0.5 rounded bg-neutral-800 text-purple-300 font-bold" title="Transpose +1 Octave">+12</button>
+            <select onchange="LowlifeDaw.noteLength=Number(this.value)||2" class="bg-neutral-900 border border-neutral-700 text-amber-300 rounded px-1 py-0.5">
               <option value="1" ${this.noteLength === 1 ? 'selected' : ''}>1/16</option>
               <option value="2" ${this.noteLength === 2 ? 'selected' : ''}>1/8</option>
               <option value="4" ${this.noteLength === 4 ? 'selected' : ''}>1/4</option>
@@ -782,6 +861,7 @@ const LowlifeDaw = {
       const step = DawEngine.visualStep >= 0 ? DawEngine.visualStep : DawEngine.currentStep;
       const pat = DawEngine.ensureProject().patterns[DawEngine.activePattern];
       if (pat && pat.steps[chIdx]) {
+        DawEngine.pushUndo();
         pat.steps[chIdx][step % DawEngine.NUM_STEPS] = 0.94;
       }
     }
@@ -798,6 +878,7 @@ const LowlifeDaw = {
       const pat = DawEngine.ensureProject().patterns[DawEngine.activePattern];
       const list = pat.notes[this.selectedChannel];
       if (list && !list.some(n => n.step === step && n.midi === midi)) {
+        DawEngine.pushUndo();
         list.push({ step, midi, len: this.noteLength, vel: 0.85 });
       }
     }
@@ -845,12 +926,14 @@ const LowlifeDaw = {
   },
 
   toggleSongCell(patIdx, barIdx) {
+    DawEngine.pushUndo();
     const p = DawEngine.ensureProject();
     p.song[patIdx][barIdx] = !p.song[patIdx][barIdx];
     this.renderActiveTab();
   },
 
   autoArrange() {
+    DawEngine.pushUndo();
     DawEngine.ensureProject().song = [
       [true,  true,  false, false, false, false, true,  false],
       [false, true,  false, false, false, false, false, true ],
@@ -862,6 +945,7 @@ const LowlifeDaw = {
   },
 
   clearSong() {
+    DawEngine.pushUndo();
     const p = DawEngine.ensureProject();
     p.song = p.song.map(row => row.map(() => false));
     this.renderActiveTab();
@@ -927,7 +1011,7 @@ const LowlifeDaw = {
       return `
         <div class="p-2 rounded-lg bg-neutral-950 border border-neutral-800 space-y-1.5 font-mono text-[9px]">
           <div class="flex items-center justify-between gap-1">
-            <span class="font-cyber font-bold text-[10px] truncate" style="color:${ch.color};">${idx + 1}. ${this.escapeHtml(ch.name)}</span>
+            <button onclick="DawEngine.audition(${idx})" class="font-cyber font-bold text-[10px] truncate text-left hover:underline" style="color:${ch.color};" title="Tap to Audition">▶ ${idx + 1}. ${this.escapeHtml(ch.name)}</button>
             <div class="flex items-center gap-1">
               <button onclick="LowlifeDaw.toggleMute(${idx})" class="w-5 h-5 rounded font-bold text-[8.5px] ${ch.mute ? 'bg-rose-600 text-white' : 'bg-neutral-800 text-neutral-400'}">M</button>
               <button onclick="LowlifeDaw.toggleSolo(${idx})" class="w-5 h-5 rounded font-bold text-[8.5px] ${ch.solo ? 'bg-amber-400 text-black' : 'bg-neutral-800 text-neutral-400'}">S</button>
@@ -950,9 +1034,11 @@ const LowlifeDaw = {
       `;
     }).join('');
 
+    const anyMutedOrSolo = p.channels.some(c => c.mute || c.solo);
     const mixerNav = `
       <div class="flex items-center justify-between gap-2 p-2 rounded-lg bg-black/80 border border-neutral-800">
         <button onclick="LowlifeDaw.setTab('rack')" class="px-2.5 py-1 rounded bg-neutral-800 border border-lime-400/50 text-lime-300 font-cyber font-bold text-[10px] active:scale-95">◀ BACK TO RACK</button>
+        ${anyMutedOrSolo ? `<button onclick="LowlifeDaw.unmuteAll()" class="px-2 py-1 rounded bg-amber-500/20 border border-amber-400 text-amber-300 font-cyber font-bold text-[10px]">UNMUTE ALL</button>` : ''}
         <button onclick="LowlifeDaw.close()" class="px-2.5 py-1 rounded bg-rose-950/90 border border-rose-500/70 text-rose-200 font-cyber font-bold text-[10px] active:scale-95">✕ EXIT DAW</button>
       </div>
     `;

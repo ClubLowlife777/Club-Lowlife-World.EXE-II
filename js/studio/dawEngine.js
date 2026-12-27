@@ -667,6 +667,17 @@ const DawEngine = {
     return false;
   },
 
+  hasSavedSlot(slotIdx) {
+    try {
+      if (typeof localStorage === 'undefined' || !localStorage) return false;
+      const sIdx = Math.max(0, Math.min(3, Number(slotIdx) || 0));
+      const key = sIdx === 0 ? this.STORAGE_KEY : `${this.STORAGE_KEY}_slot${sIdx}`;
+      return !!localStorage.getItem(key);
+    } catch (_) {
+      return false;
+    }
+  },
+
   loadProject(slotIdx = this.activeSlot) {
     try {
       if (typeof localStorage === 'undefined' || !localStorage) return null;
