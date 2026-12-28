@@ -155,7 +155,7 @@ const Combat = {
       life: 360,
       maxLife: 360
     });
-    while (this.groundDecals.length > 45) this.groundDecals.shift();
+    while (this.groundDecals.length > 24) this.groundDecals.shift();
   },
 
   spawnDebris(x, y, color = '#00f0ff', count = 8, baseAngle = null) {
@@ -179,7 +179,7 @@ const Combat = {
         maxLife: 60
       });
     }
-    while (this.debrisShards.length > 80) this.debrisShards.shift();
+    while (this.debrisShards.length > 36) this.debrisShards.shift();
   },
 
   lungePlayer(dir, distPx = 6) {
@@ -238,6 +238,7 @@ const Combat = {
         maxLife: 22
       });
     }
+    while (this.particles.length > 48) this.particles.shift();
     this.impactFlashes.push({
       x, y,
       color,
@@ -1376,17 +1377,18 @@ const Combat = {
 
   renderDamageNumbers(ctx) {
     if (!this.floatingNumbers || this.floatingNumbers.length === 0) return;
-    this.floatingNumbers.forEach(fn => {
-      ctx.save();
+    ctx.save();
+    ctx.textAlign = 'center';
+    for (let i = 0; i < this.floatingNumbers.length; i++) {
+      const fn = this.floatingNumbers[i];
       ctx.globalAlpha = Math.max(0, fn.life / fn.maxLife);
       ctx.font = `bold ${Math.floor(10 * fn.scale)}px "Share Tech Mono"`;
+      ctx.fillStyle = '#000000';
+      ctx.fillText(fn.text, fn.x + 1, fn.y + 1);
       ctx.fillStyle = fn.color;
-      ctx.textAlign = 'center';
-      ctx.shadowColor = '#000000';
-      ctx.shadowBlur = 5;
       ctx.fillText(fn.text, fn.x, fn.y);
-      ctx.restore();
-    });
+    }
+    ctx.restore();
   }
 };
 

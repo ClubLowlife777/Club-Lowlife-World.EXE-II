@@ -5,7 +5,36 @@
  */
 
 const canvas = document.getElementById('gameCanvas');
-const ctx = canvas.getContext('2d');
+const ctx = canvas.getContext('2d', { alpha: false }) || canvas.getContext('2d');
+let cachedHeaderHeight = 50;
+let _frameNow = Date.now();
+let _horizonSkyGrad = null;
+let _horizonBridgeGrad = null;
+
+// Pre-baked 64x64 radial glow sprite cache (zero per-frame createRadialGradient / lighter flushes)
+const _glowSpriteCache = {};
+function getGlowSprite(r, g, b) {
+  const key = r + ',' + g + ',' + b;
+  const cached = _glowSpriteCache[key];
+  if (cached) return cached;
+  if (typeof document === 'undefined' || typeof document.createElement !== 'function') return null;
+  const off = document.createElement('canvas');
+  off.width = 64;
+  off.height = 64;
+  const octx = off.getContext && off.getContext('2d');
+  if (!octx || typeof octx.createRadialGradient !== 'function') {
+    _glowSpriteCache[key] = null;
+    return null;
+  }
+  const grad = octx.createRadialGradient(32, 32, 2, 32, 32, 32);
+  grad.addColorStop(0, `rgba(${r},${g},${b},1)`);
+  grad.addColorStop(0.42, `rgba(${r},${g},${b},0.35)`);
+  grad.addColorStop(1, `rgba(${r},${g},${b},0)`);
+  octx.fillStyle = grad;
+  octx.fillRect(0, 0, 64, 64);
+  _glowSpriteCache[key] = off;
+  return off;
+}
 const camera = {
   x: 0,
   y: 0,
@@ -88,13 +117,13 @@ function getEffectiveCameraZoom() {
   }
 }
 
-// RAIN ENGINE STATE
+// RAIN ENGINE STATE (lean pool for smooth 60fps mobile & desktop)
 const rainDrops = [];
-const MAX_RAIN = 120;
+const MAX_RAIN = 50;
 for (let i = 0; i < MAX_RAIN; i++) {
   rainDrops.push({
-    x: Math.random() * 900,
-    y: Math.random() * 700,
+    x: Math.random() * 1280,
+    y: Math.random() * 800,
     len: 12 + Math.random() * 14,
     speed: 14 + Math.random() * 8
   });
@@ -107,6 +136,8 @@ const playerSkinParticles = [];
 function resizeCanvas() {
   canvas.width = canvas.parentElement?.clientWidth || window.innerWidth;
   canvas.height = canvas.parentElement?.clientHeight || window.innerHeight;
+  const hdr = document.querySelector && document.querySelector('header');
+  cachedHeaderHeight = (hdr && hdr.offsetHeight) ? hdr.offsetHeight : 50;
   const z = getEffectiveCameraZoom();
   camera.zoom = z;
   camera.width = canvas.width / z;
@@ -234,7 +265,13 @@ function isRectInView(x, y, w, h, pad = 90) {
 }
 
 function draw() {
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  _frameNow = Date.now();
+  const dim = (window.State && State.currentDimension) ? State.currentDimension : 'underground';
+
+  // Opaque viewport backdrop fill (replaces clearRect + 30M-px world background fills)
+  ctx.fillStyle = dim === 'underground' ? '#23304c' : (dim === 'retrocade' ? '#351d54' : (dim === 'horizon' ? '#581c87' : '#283448'));
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
   ctx.save();
 
   const zoom = getEffectiveCameraZoom() * (1 + (camera.zoomPunch || 0));
@@ -248,9 +285,8 @@ function draw() {
   }
 
   ctx.scale(zoom, zoom);
-  ctx.translate(-Math.floor(camera.x) + shakeX + (camera.kickX || 0), -Math.floor(camera.y) + shakeY + (camera.kickY || 0));
+  ctx.translate(-camera.x + shakeX + (camera.kickX || 0), -camera.y + shakeY + (camera.kickY || 0));
 
-  const dim = (window.State && State.currentDimension) ? State.currentDimension : 'underground';
   if (dim === 'underground') drawUnderground();
   else if (dim === 'retrocade') drawRetrocade();
   else if (dim === 'horizon') drawHorizon();
@@ -338,7 +374,7 @@ function drawExtrudedObstacle(o, theme) {
   ctx.fillRect(o.x, o.y + o.height - depth, o.width, depth);
   if (o.width > 40) {
     ctx.fillStyle = pal.rib;
-    for (let rx = o.x + 18; rx < o.x + o.width - 10; rx += 32) {
+    for (let rx = o.x + 18; rx < o.x + o.width - 10; rx += 64) {
       ctx.fillRect(rx, o.y + o.height - depth + 2, 3, Math.max(1, depth - 3));
     }
   }
@@ -436,22 +472,21 @@ function drawExtrudedChest(c, dimTheme) {
 // 1. UNDERGROUND NIGHT SHIFT (2400 x 1200)
 // =========================================================================
 function drawUnderground() {
-  ctx.fillStyle = '#23304c';
-  ctx.fillRect(0, 0, 2400, 1200);
-
-  // Viewport-culled 60px concrete bay grid
+  // Viewport-culled 60px concrete bay grid (single batched stroke)
   ctx.strokeStyle = 'rgba(0, 240, 255, 0.12)';
   ctx.lineWidth = 1;
   const uStartX = Math.max(0, Math.floor(camera.x / 60) * 60);
   const uEndX = Math.min(2400, Math.ceil((camera.x + camera.width) / 60) * 60);
   const uStartY = Math.max(0, Math.floor(camera.y / 60) * 60);
   const uEndY = Math.min(1200, Math.ceil((camera.y + camera.height) / 60) * 60);
+  ctx.beginPath();
   for (let x = uStartX; x <= uEndX; x += 60) {
-    ctx.beginPath(); ctx.moveTo(x, uStartY); ctx.lineTo(x, uEndY); ctx.stroke();
+    ctx.moveTo(x, uStartY); ctx.lineTo(x, uEndY);
   }
   for (let y = uStartY; y <= uEndY; y += 60) {
-    ctx.beginPath(); ctx.moveTo(uStartX, y); ctx.lineTo(uEndX, y); ctx.stroke();
+    ctx.moveTo(uStartX, y); ctx.lineTo(uEndX, y);
   }
+  ctx.stroke();
 
   // Deterministic wet-concrete floor details (oil patches, seams, cyan sheen streaks)
   const ucStartX = Math.max(0, Math.floor(camera.x / 180));
@@ -787,16 +822,16 @@ function drawUndergroundDoorways() {
 // 2. RETROCADE / NIRVANA COMPLEX (2400 x 1200)
 // =========================================================================
 function drawRetrocade() {
-  ctx.fillStyle = '#351d54'; ctx.fillRect(0, 0, 2400, 1200);
-
-  // Viewport-culled 60px club floor grid
+  // Viewport-culled 60px club floor grid (single batched stroke)
   ctx.strokeStyle = 'rgba(244, 114, 182, 0.16)'; ctx.lineWidth = 1;
   const rStartX = Math.max(0, Math.floor(camera.x / 60) * 60);
   const rEndX = Math.min(2400, Math.ceil((camera.x + camera.width) / 60) * 60);
   const rStartY = Math.max(0, Math.floor(camera.y / 60) * 60);
   const rEndY = Math.min(1200, Math.ceil((camera.y + camera.height) / 60) * 60);
-  for (let x = rStartX; x <= rEndX; x += 60) { ctx.beginPath(); ctx.moveTo(x, rStartY); ctx.lineTo(x, rEndY); ctx.stroke(); }
-  for (let y = rStartY; y <= rEndY; y += 60) { ctx.beginPath(); ctx.moveTo(rStartX, y); ctx.lineTo(rEndX, y); ctx.stroke(); }
+  ctx.beginPath();
+  for (let x = rStartX; x <= rEndX; x += 60) { ctx.moveTo(x, rStartY); ctx.lineTo(x, rEndY); }
+  for (let y = rStartY; y <= rEndY; y += 60) { ctx.moveTo(rStartX, y); ctx.lineTo(rEndX, y); }
+  ctx.stroke();
 
   // Deterministic polished-obsidian diagonal tile sheen highlights
   const rcStartX = Math.max(0, Math.floor(camera.x / 180));
@@ -1029,15 +1064,16 @@ function drawRetrocade() {
 // 3. THE ASHEN WASTELAND (6400 x 4800 - High-Density Corruption Battleground)
 // =========================================================================
 function drawWasteland() {
-  ctx.fillStyle = '#283448'; ctx.fillRect(0, 0, 6400, 4800);
-
+  // Single batched viewport-culled grid stroke (backdrop filled once in draw())
   ctx.strokeStyle = 'rgba(56, 189, 248, 0.09)'; ctx.lineWidth = 1;
   const gStartX = Math.max(0, Math.floor(camera.x / 100) * 100);
   const gEndX = Math.min(6400, Math.ceil((camera.x + camera.width) / 100) * 100);
   const gStartY = Math.max(0, Math.floor(camera.y / 100) * 100);
   const gEndY = Math.min(4800, Math.ceil((camera.y + camera.height) / 100) * 100);
-  for (let x = gStartX; x <= gEndX; x += 100) { ctx.beginPath(); ctx.moveTo(x, gStartY); ctx.lineTo(x, gEndY); ctx.stroke(); }
-  for (let y = gStartY; y <= gEndY; y += 100) { ctx.beginPath(); ctx.moveTo(gStartX, y); ctx.lineTo(gEndX, y); ctx.stroke(); }
+  ctx.beginPath();
+  for (let x = gStartX; x <= gEndX; x += 100) { ctx.moveTo(x, gStartY); ctx.lineTo(x, gEndY); }
+  for (let y = gStartY; y <= gEndY; y += 100) { ctx.moveTo(gStartX, y); ctx.lineTo(gEndX, y); }
+  ctx.stroke();
 
   // Deterministic procedural cracked-asphalt / basalt surface grit (zero allocations)
   const cStartX = Math.max(0, Math.floor(camera.x / 200));
@@ -1098,56 +1134,67 @@ function drawWasteland() {
   ctx.fillStyle = '#f43f5e';
   ctx.fillText("APEX SIGNAL CITADEL & BROADCAST SPIRE [EXTREME BOSS]", 4880, 3250);
 
-  // Rust Sanctuary Bio-Pod Medical Rig
-  ctx.save();
-  ctx.fillStyle = '#064e3b'; ctx.fillRect(2030, 420, 140, 80);
-  ctx.strokeStyle = '#4ade80'; ctx.lineWidth = 2; ctx.strokeRect(2030, 420, 140, 80);
-  ctx.fillStyle = '#4ade80'; ctx.font = 'bold 9px "Share Tech Mono"';
-  ctx.fillText("✚ BIO-POD CLINIC [E]", 2045, 464);
-  ctx.restore();
+  // Rust Sanctuary Bio-Pod Medical Rig (culled)
+  if (isRectInView(2020, 410, 160, 100, 30)) {
+    ctx.save();
+    ctx.fillStyle = '#064e3b'; ctx.fillRect(2030, 420, 140, 80);
+    ctx.strokeStyle = '#4ade80'; ctx.lineWidth = 2; ctx.strokeRect(2030, 420, 140, 80);
+    ctx.fillStyle = '#4ade80'; ctx.font = 'bold 9px "Share Tech Mono"';
+    ctx.fillText("✚ BIO-POD CLINIC [E]", 2045, 464);
+    ctx.restore();
+  }
 
-  // Deep Void Mainframe Server Stack
-  ctx.save();
-  ctx.fillStyle = '#0f172a'; ctx.fillRect(3120, 1320, 130, 75);
-  ctx.strokeStyle = '#00f0ff'; ctx.lineWidth = 2; ctx.strokeRect(3120, 1320, 130, 75);
-  ctx.fillStyle = '#00f0ff'; ctx.font = 'bold 9px "Share Tech Mono"';
-  ctx.fillText("🖥️ VOID MAINFRAME [E]", 3130, 1362);
-  ctx.restore();
+  // Deep Void Mainframe Server Stack (culled)
+  if (isRectInView(3110, 1310, 150, 95, 30)) {
+    ctx.save();
+    ctx.fillStyle = '#0f172a'; ctx.fillRect(3120, 1320, 130, 75);
+    ctx.strokeStyle = '#00f0ff'; ctx.lineWidth = 2; ctx.strokeRect(3120, 1320, 130, 75);
+    ctx.fillStyle = '#00f0ff'; ctx.font = 'bold 9px "Share Tech Mono"';
+    ctx.fillText("🖥️ VOID MAINFRAME [E]", 3130, 1362);
+    ctx.restore();
+  }
 
-  // The Furnace Smelting Reactor Core
-  ctx.save();
-  const furnacePulse = Math.sin(Date.now() / 160) * 6;
-  ctx.fillStyle = 'rgba(249, 115, 22, 0.22)';
-  ctx.beginPath(); ctx.arc(950, 4020, 110 + furnacePulse, 0, Math.PI * 2); ctx.fill();
-  ctx.strokeStyle = '#f97316'; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.arc(950, 4020, 75, 0, Math.PI * 2); ctx.stroke();
-  ctx.restore();
+  // The Furnace Smelting Reactor Core (culled)
+  if (isRectInView(820, 3890, 260, 260, 30)) {
+    ctx.save();
+    const furnacePulse = Math.sin(_frameNow / 160) * 6;
+    ctx.fillStyle = 'rgba(249, 115, 22, 0.22)';
+    ctx.beginPath(); ctx.arc(950, 4020, 110 + furnacePulse, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#f97316'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(950, 4020, 75, 0, Math.PI * 2); ctx.stroke();
+    ctx.restore();
+  }
 
-  // Apex Signal Broadcast Spire (Citadel Centerpiece)
-  ctx.save();
-  const spirePulse = Math.sin(Date.now() / 140) * 12;
-  ctx.strokeStyle = 'rgba(244, 63, 94, 0.35)'; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.arc(5550, 3800, 140 + spirePulse, 0, Math.PI * 2); ctx.stroke();
-  ctx.beginPath(); ctx.arc(5550, 3800, 90 - spirePulse * 0.5, 0, Math.PI * 2); ctx.stroke();
-  ctx.restore();
+  // Apex Signal Broadcast Spire (culled)
+  if (isRectInView(5390, 3640, 320, 320, 30)) {
+    ctx.save();
+    const spirePulse = Math.sin(_frameNow / 140) * 12;
+    ctx.strokeStyle = 'rgba(244, 63, 94, 0.35)'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(5550, 3800, 140 + spirePulse, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.arc(5550, 3800, 90 - spirePulse * 0.5, 0, Math.PI * 2); ctx.stroke();
+    ctx.restore();
+  }
 
-  // Extraction Getaway Van
-  ctx.save();
-  ctx.fillStyle = '#090b10'; ctx.fillRect(460, 1080, 125, 65);
-  ctx.strokeStyle = '#334155'; ctx.lineWidth = 2; ctx.strokeRect(460, 1080, 125, 65);
-  ctx.fillStyle = '#ff003c'; ctx.fillRect(462, 1088, 6, 14); ctx.fillRect(462, 1124, 6, 14);
-  ctx.fillStyle = 'rgba(224, 242, 254, 0.14)';
-  ctx.beginPath(); ctx.moveTo(585, 1090); ctx.lineTo(740, 1040); ctx.lineTo(740, 1120); ctx.closePath(); ctx.fill();
-  ctx.beginPath(); ctx.moveTo(585, 1135); ctx.lineTo(740, 1105); ctx.lineTo(740, 1185); ctx.closePath(); ctx.fill();
-  ctx.fillStyle = '#00f0ff'; ctx.font = 'bold 8px "Share Tech Mono"';
-  ctx.fillText("EXTRACTION VAN [E]", 472, 1116);
-  ctx.restore();
+  // Extraction Getaway Van (culled)
+  if (isRectInView(450, 1030, 300, 170, 30)) {
+    ctx.save();
+    ctx.fillStyle = '#090b10'; ctx.fillRect(460, 1080, 125, 65);
+    ctx.strokeStyle = '#334155'; ctx.lineWidth = 2; ctx.strokeRect(460, 1080, 125, 65);
+    ctx.fillStyle = '#ff003c'; ctx.fillRect(462, 1088, 6, 14); ctx.fillRect(462, 1124, 6, 14);
+    ctx.fillStyle = 'rgba(224, 242, 254, 0.14)';
+    ctx.beginPath(); ctx.moveTo(585, 1090); ctx.lineTo(740, 1040); ctx.lineTo(740, 1120); ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(585, 1135); ctx.lineTo(740, 1105); ctx.lineTo(740, 1185); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#00f0ff'; ctx.font = 'bold 8px "Share Tech Mono"';
+    ctx.fillText("EXTRACTION VAN [E]", 472, 1116);
+    ctx.restore();
+  }
 
   // Conner Cade's Creative Bonfire Safe Zone
   drawConnerCadeBonfire();
 
   if (typeof Dimensions !== 'undefined' && Dimensions.environmentalHazards) {
     Dimensions.environmentalHazards.forEach(h => {
+      if (!isRectInView(h.x, h.y, h.width, h.height, 20)) return;
       ctx.fillStyle = '#166534'; ctx.fillRect(h.x, h.y, h.width, h.height);
       ctx.strokeStyle = '#4ade80'; ctx.lineWidth = 2; ctx.strokeRect(h.x, h.y, h.width, h.height);
     });
@@ -1191,19 +1238,22 @@ function drawWasteland() {
   drawPortalsAndEntities('wasteland');
 }
 
-// Unified Dynamic Additive Light Map across all 4 dimensions (Tier-1 Procedural, strictly culled)
+// Pre-baked Glow Sprite Lighting (zero per-frame createRadialGradient, zero 'lighter' flushes, strict cap)
 function drawDimensionLighting(dim) {
-  const now = Date.now();
+  const now = _frameNow;
+  const MAX_LIGHTS = 7;
+  let drawn = 0;
+
   const addLight = (lx, ly, rad, r, g, b, alpha) => {
+    if (drawn >= MAX_LIGHTS) return;
     if (!Number.isFinite(lx) || !Number.isFinite(ly) || !Number.isFinite(rad) || rad <= 4 || alpha <= 0) return;
-    if (!isRectInView(lx - rad, ly - rad, rad * 2, rad * 2, 20)) return;
-    const grad = ctx.createRadialGradient(lx, ly, 4, lx, ly, rad);
-    grad.addColorStop(0, `rgba(${r},${g},${b},${alpha})`);
-    grad.addColorStop(1, `rgba(${r},${g},${b},0)`);
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.arc(lx, ly, rad, 0, Math.PI * 2);
-    ctx.fill();
+    const drawRad = rad * 0.78;
+    if (!isRectInView(lx - drawRad, ly - drawRad, drawRad * 2, drawRad * 2, 20)) return;
+    const spr = getGlowSprite(r, g, b);
+    if (!spr || typeof ctx.drawImage !== 'function') return;
+    ctx.globalAlpha = Math.min(0.45, alpha * 1.15);
+    ctx.drawImage(spr, lx - drawRad, ly - drawRad, drawRad * 2, drawRad * 2);
+    drawn++;
   };
 
   const flicker = 0.92 + Math.sin(now * 0.011) * 0.08;
@@ -1212,155 +1262,102 @@ function drawDimensionLighting(dim) {
     : { active: false, subEnergy: 0, onBeat: false, isVip: false };
 
   ctx.save();
-  ctx.globalCompositeOperation = 'lighter';
 
-  // 1. Dimension-Specific Landmark Lights
-  if (dim === 'underground') {
-    addLight(320, 235, 220, 125, 211, 252, 0.14);                                    // Tuning Bay overhead lamp
-    addLight(255, 272, 110 * flicker, 255, 0, 60, 0.16);                             // Trunk car tail-lights
-    if (window.Entities && Entities.trainingDummies) {
-      Entities.trainingDummies.forEach(td => {
-        const hitBoost = td.hitFlash > 0 ? 0.22 : 0;
-        addLight(td.x + td.width / 2, td.y + td.height / 2, 85 + hitBoost * 160, 0, 240, 255, 0.14 + hitBoost);
-      });
-    }
-    const masterBoost = audioTel.active ? (audioTel.subEnergy || 0) * 0.10 : 0;
-    addLight(960, 165, 165 + masterBoost * 240, audioTel.isVip ? 74 : 0, audioTel.isVip ? 222 : 240, audioTel.isVip ? 128 : 255, 0.18 + masterBoost); // Mastering Console
-    addLight(1188, 165, 165, 163, 230, 53, 0.18);                                    // Lowlife Studio DAW
-    addLight(1685, 155, 120, 0, 240, 255, 0.17);                                     // Arcade 1: Void Invaders
-    addLight(1835, 155, 120, 250, 204, 21, 0.17);                                    // Arcade 2: Pac-Lowlife
-    addLight(1985, 155, 120, 236, 72, 153, 0.17);                                    // Arcade 3: Super Lowlife
-    addLight(2040, 715, 250 * flicker, 0, 240, 255, 0.16);                           // Generator Annex turbine grate
-    addLight(2240, 940, 150, 236, 72, 153, 0.20);                                    // Retrocade Portal
-  } else if (dim === 'retrocade') {
-    const beatBoost = audioTel.active ? (audioTel.subEnergy || 0) * 0.12 + (audioTel.onBeat ? 0.06 : 0) : 0;
-    addLight(1200, 180, 230 + beatBoost * 260, audioTel.isVip ? 74 : 236, audioTel.isVip ? 222 : 72, audioTel.isVip ? 128 : 153, 0.20 + beatBoost); // DJ Stage
-    addLight(996, 183, 120 + beatBoost * 220, 0, 240, 255, 0.15 + beatBoost * 0.7);  // Left 808 Sub
-    addLight(1404, 183, 120 + beatBoost * 220, 236, 72, 153, 0.15 + beatBoost * 0.7);// Right 808 Sub
-    addLight(1190, 580, 320 + beatBoost * 240, audioTel.isVip ? 0 : 168, audioTel.isVip ? 240 : 85, audioTel.isVip ? 255 : 247, 0.14 + beatBoost * 0.65); // Dance Floor wash
-    addLight(340, 265, 165, 249, 115, 22, 0.18);                                     // Music Stem Kiosk
-    addLight(1945, 215, 145, 192, 132, 252, 0.18);                                   // Classic Slots
-    addLight(2195, 215, 160, 250, 204, 21, 0.20);                                    // High-Roller Slots
-    addLight(840, 1090, 140, 0, 240, 255, 0.19);                                     // Underground Portal
-    addLight(1560, 1090, 140, 244, 63, 94, 0.19);                                    // Wasteland Portal
-  } else if (dim === 'wasteland') {
-    addLight(2300, 2900, 260 * flicker, 251, 146, 60, 0.24);                         // Conner Cade Bonfire
-    addLight(950, 4020, 240 * flicker, 249, 115, 22, 0.24);                          // Furnace Reactor
-    addLight(2100, 460, 170, 74, 222, 128, 0.18);                                    // Rust Sanctuary Bio-Pod
-    addLight(3185, 1358, 160, 0, 240, 255, 0.18);                                    // Void Mainframe
-    addLight(5550, 3800, 220, 244, 63, 94, 0.20);                                    // Apex Signal Spire
-    addLight(650, 1112, 170, 224, 242, 254, 0.16);                                   // Extraction Van headlights
-    addLight(690, 1060, 130, 168, 85, 247, 0.18);                                    // Retrocade Portal
-    addLight(3210, 200, 160, 236, 72, 153, 0.20);                                    // End Nirvana Gate
-  } else if (dim === 'horizon') {
-    const hPulse = 0.94 + Math.sin(now * 0.004) * 0.06;
-    addLight(2700, 790, 340 * hPulse, 250, 204, 21, 0.22);                           // Throne of Eternity Halo
-    addLight(2700, 3572, 210 * hPulse, 74, 222, 128, 0.22);                          // Euphoric Fountain Shrine
-    addLight(920, 2275, 150, 250, 204, 21, 0.19);                                    // Choir Tablet
-    addLight(4440, 2275, 150, 244, 114, 182, 0.19);                                  // Heaven Monolith
-    addLight(2362, 2170, 120, 236, 72, 153, 0.16);                                   // Ascension Pylon NW
-    addLight(3037, 2170, 120, 236, 72, 153, 0.16);                                   // Ascension Pylon NE
-    addLight(2362, 2770, 120, 192, 132, 252, 0.16);                                  // Ascension Pylon SW
-    addLight(3037, 2770, 120, 192, 132, 252, 0.16);                                  // Ascension Pylon SE
-    if (typeof Dimensions !== 'undefined' && Dimensions.horizonChests) {
-      Dimensions.horizonChests.forEach(c => {
-        if (!c.opened) {
-          addLight(c.x + c.width / 2, c.y + c.height / 2, 72, 250, 204, 21, 0.15);
-        }
-      });
-    }
-    addLight(2970, 3800, 145, 74, 222, 128, 0.20);                                   // Wasteland Return Portal
-    addLight(2430, 3800, 145, 0, 240, 255, 0.20);                                    // Underground Return Portal
-  }
-
-  // 2. Shared Player Light Pool (boosted on Hypercharge / DJ Overdrive)
-  if (window.Entities && Entities.player) {
-    const p = Entities.player;
-    const isHyper = window.State && State.userProfile && State.userProfile.hyperchargeTimer > 0;
-    const isOver = window.State && State.userProfile && State.userProfile.djOverdriveTimer > 0;
-    if (isHyper) {
-      addLight(p.x + 13, p.y + 19, 135, 250, 204, 21, 0.18);
-    } else if (isOver) {
-      addLight(p.x + 13, p.y + 19, 125, 236, 72, 153, 0.16);
-    } else {
-      addLight(p.x + 13, p.y + 19, 90, 56, 189, 248, 0.08);
-    }
-  }
-
-  // 3. Undiscovered Lore Tapes & Active Quest Secret Items
-  if (window.State && Array.isArray(State.loreTapes)) {
-    const found = (State.userProfile && State.userProfile.discoveredLoreTapes) || [];
-    State.loreTapes.forEach(t => {
-      if (t.dim === dim && !found.includes(t.id)) {
-        addLight(t.x, t.y, 64, 245, 158, 11, 0.16);
-      }
-    });
-  }
-  if (window.QuestSystem && Array.isArray(QuestSystem.activeSecretItems)) {
-    QuestSystem.activeSecretItems.forEach(si => {
-      if (si.dim === dim) {
-        addLight(si.x, si.y, 70, 163, 230, 53, 0.18);
-      }
-    });
-  }
-
-  // 4. Shared Live Combat Lights (All 4 dimensions)
+  // Priority 1: Live combat explosions & slashes
   if (typeof Combat !== 'undefined') {
-    if (Combat.explosions) {
-      Combat.explosions.forEach(exp => {
+    if (Combat.explosions && Combat.explosions.length > 0) {
+      for (let i = 0; i < Combat.explosions.length && drawn < MAX_LIGHTS; i++) {
+        const exp = Combat.explosions[i];
         const a = Math.max(0, exp.life / (exp.maxLife || 24)) * 0.30;
         addLight(exp.x, exp.y, Math.max(30, exp.radius * 1.4), 0, 240, 255, a);
-      });
-    }
-    if (Combat.muzzleFlashes) {
-      Combat.muzzleFlashes.forEach(mf => {
-        addLight(mf.x, mf.y, 70, 255, 255, 255, 0.22);
-      });
-    }
-    if (Combat.projectiles) {
-      Combat.projectiles.forEach(p => {
-        addLight(p.x, p.y, p.isCharged ? 95 : 42, 0, 240, 255, p.isCharged ? 0.24 : 0.13);
-      });
-    }
-    if (Combat.enemyProjectiles) {
-      Combat.enemyProjectiles.forEach(ep => {
-        addLight(ep.x, ep.y, 38, 255, 0, 60, 0.14);
-      });
+      }
     }
     if (Combat.meleeSlashes && Combat.meleeSlashes.length > 0) {
-      Combat.meleeSlashes.forEach(s => {
+      for (let i = 0; i < Combat.meleeSlashes.length && drawn < MAX_LIGHTS; i++) {
+        const s = Combat.meleeSlashes[i];
         const sx = (typeof s.originX === 'number') ? s.originX : s.x;
         const sy = (typeof s.originY === 'number') ? s.originY : s.y;
         if (s.isEnemySlash) addLight(sx, sy, 110, 255, 0, 60, 0.18);
-        else addLight(sx, sy, 120, 250, 204, 21, 0.16);
-      });
+        else addLight(sx, sy, 115, 250, 204, 21, 0.16);
+      }
     }
     if (Combat.telegraphs && Combat.telegraphs.length > 0) {
-      Combat.telegraphs.forEach(tg => {
-        if (tg.dim !== dim) return;
+      for (let i = 0; i < Combat.telegraphs.length && drawn < MAX_LIGHTS; i++) {
+        const tg = Combat.telegraphs[i];
+        if (tg.dim !== dim) continue;
         if (tg.type === 'molten_slam' || tg.type === 'orbital_strike') {
-          addLight(tg.x, tg.y, (tg.radius || 75) * 1.15, 255, 64, 64, 0.14);
+          addLight(tg.x, tg.y, (tg.radius || 75) * 1.1, 255, 64, 64, 0.14);
         }
-      });
+      }
     }
   }
 
-  // 5. World Boss Auras (with CREATOR phase shift in End Nirvana)
-  if (window.Entities && Entities.hostileNpcs) {
-    Entities.hostileNpcs.forEach(n => {
-      if (n.alive && (n.dim || 'wasteland') === dim && n.tier === 'boss') {
-        const cx = n.x + n.width / 2;
-        const cy = n.y + n.height / 2;
-        if (n.id === 'boss_creator') {
-          const ph = n.phase || 1;
-          if (ph === 3) addLight(cx, cy, 195 * flicker, 250, 204, 21, 0.26);
-          else if (ph === 2) addLight(cx, cy, 175 * flicker, 0, 240, 255, 0.23);
-          else addLight(cx, cy, 155 * flicker, 236, 72, 153, 0.22);
-        } else {
-          addLight(cx, cy, 115, 255, 0, 60, 0.16);
-        }
+  // Priority 2: Active World Boss Auras (with CREATOR phase shift)
+  if (drawn < MAX_LIGHTS && window.Entities && Entities.hostileNpcs) {
+    for (let i = 0; i < Entities.hostileNpcs.length && drawn < MAX_LIGHTS; i++) {
+      const n = Entities.hostileNpcs[i];
+      if (!n.alive || (n.dim || 'wasteland') !== dim || n.tier !== 'boss') continue;
+      const cx = n.x + n.width / 2;
+      const cy = n.y + n.height / 2;
+      if (n.id === 'boss_creator') {
+        const ph = n.phase || 1;
+        if (ph === 3) addLight(cx, cy, 195 * flicker, 250, 204, 21, 0.26);
+        else if (ph === 2) addLight(cx, cy, 175 * flicker, 0, 240, 255, 0.23);
+        else addLight(cx, cy, 155 * flicker, 236, 72, 153, 0.22);
+      } else {
+        addLight(cx, cy, 115, 255, 0, 60, 0.16);
       }
-    });
+    }
+  }
+
+  // Priority 3: Core Dimension Landmarks & Portals
+  if (drawn < MAX_LIGHTS) {
+    if (dim === 'underground') {
+      const masterBoost = audioTel.active ? (audioTel.subEnergy || 0) * 0.10 : 0;
+      addLight(960, 165, 165 + masterBoost * 240, audioTel.isVip ? 74 : 0, audioTel.isVip ? 222 : 240, audioTel.isVip ? 128 : 255, 0.18 + masterBoost);
+      addLight(1188, 165, 165, 163, 230, 53, 0.18);
+      addLight(1685, 155, 120, 0, 240, 255, 0.17);
+      addLight(1835, 155, 120, 250, 204, 21, 0.17);
+      addLight(1985, 155, 120, 236, 72, 153, 0.17);
+      addLight(2040, 715, 240 * flicker, 0, 240, 255, 0.16);
+      addLight(2240, 940, 150, 236, 72, 153, 0.20);
+      addLight(320, 235, 210, 125, 211, 252, 0.14);
+      addLight(255, 272, 110 * flicker, 255, 0, 60, 0.16);
+    } else if (dim === 'retrocade') {
+      const beatBoost = audioTel.active ? (audioTel.subEnergy || 0) * 0.12 + (audioTel.onBeat ? 0.06 : 0) : 0;
+      addLight(1200, 180, 230 + beatBoost * 260, audioTel.isVip ? 74 : 236, audioTel.isVip ? 222 : 72, audioTel.isVip ? 128 : 153, 0.20 + beatBoost);
+      addLight(1190, 580, 310 + beatBoost * 220, audioTel.isVip ? 0 : 168, audioTel.isVip ? 240 : 85, audioTel.isVip ? 255 : 247, 0.14 + beatBoost * 0.65);
+      addLight(340, 265, 165, 249, 115, 22, 0.18);
+      addLight(1945, 215, 145, 192, 132, 252, 0.18);
+      addLight(2195, 215, 160, 250, 204, 21, 0.20);
+      addLight(840, 1090, 140, 0, 240, 255, 0.19);
+      addLight(1560, 1090, 140, 244, 63, 94, 0.19);
+    } else if (dim === 'wasteland') {
+      addLight(2300, 2900, 250 * flicker, 251, 146, 60, 0.24);
+      addLight(950, 4020, 230 * flicker, 249, 115, 22, 0.24);
+      addLight(2100, 460, 170, 74, 222, 128, 0.18);
+      addLight(3185, 1358, 160, 0, 240, 255, 0.18);
+      addLight(5550, 3800, 220, 244, 63, 94, 0.20);
+      addLight(690, 1060, 130, 168, 85, 247, 0.18);
+      addLight(3210, 200, 160, 236, 72, 153, 0.20);
+    } else if (dim === 'horizon') {
+      const hPulse = 0.94 + Math.sin(now * 0.004) * 0.06;
+      addLight(2700, 790, 330 * hPulse, 250, 204, 21, 0.22);
+      addLight(2700, 3572, 200 * hPulse, 74, 222, 128, 0.22);
+      addLight(920, 2275, 150, 250, 204, 21, 0.19);
+      addLight(4440, 2275, 150, 244, 114, 182, 0.19);
+      addLight(2970, 3800, 145, 74, 222, 128, 0.20);
+      addLight(2430, 3800, 145, 0, 240, 255, 0.20);
+    }
+  }
+
+  // Priority 4: Player Aura (only if light budget allows)
+  if (drawn < MAX_LIGHTS && window.Entities && Entities.player) {
+    const p = Entities.player;
+    const isHyper = window.State && State.userProfile && State.userProfile.hyperchargeTimer > 0;
+    const isOver = window.State && State.userProfile && State.userProfile.djOverdriveTimer > 0;
+    if (isHyper) addLight(p.x + 13, p.y + 19, 130, 250, 204, 21, 0.18);
+    else if (isOver) addLight(p.x + 13, p.y + 19, 120, 236, 72, 153, 0.16);
   }
 
   ctx.restore();
@@ -1374,15 +1371,17 @@ function drawWastelandLighting() {
 // 4. THE END NIRVANA (5400 x 4000 - Euphoric 8-Bit Pink & Purple Heaven)
 // =========================================================================
 function drawHorizon() {
-  const now = Date.now();
-  // Radiant 8-Bit Heaven Background Gradient (Luminous Purple & Pink Sky)
-  const skyGrad = ctx.createLinearGradient(0, 0, 5400, 4000);
-  skyGrad.addColorStop(0, '#4c1d95');
-  skyGrad.addColorStop(0.45, '#7e22ce');
-  skyGrad.addColorStop(0.75, '#9d174d');
-  skyGrad.addColorStop(1, '#581c87');
-  ctx.fillStyle = skyGrad;
-  ctx.fillRect(0, 0, 5400, 4000);
+  const now = _frameNow;
+  // Cached radiant gradient painted ONLY across the visible viewport rect
+  if (!_horizonSkyGrad) {
+    _horizonSkyGrad = ctx.createLinearGradient(0, 0, 5400, 4000);
+    _horizonSkyGrad.addColorStop(0, '#4c1d95');
+    _horizonSkyGrad.addColorStop(0.45, '#7e22ce');
+    _horizonSkyGrad.addColorStop(0.75, '#9d174d');
+    _horizonSkyGrad.addColorStop(1, '#581c87');
+  }
+  ctx.fillStyle = _horizonSkyGrad;
+  ctx.fillRect(Math.max(0, camera.x - 10), Math.max(0, camera.y - 10), camera.width + 20, camera.height + 20);
 
   // Euphoric 8-Bit Pastel Clouds (viewport-culled with bright upper highlight strip)
   for (let cy = 180; cy < 3900; cy += 420) {
@@ -1401,15 +1400,17 @@ function drawHorizon() {
     }
   }
 
-  // Viewport-culled luminous 8-Bit Celestial Floor Grid
+  // Viewport-culled luminous 8-Bit Celestial Floor Grid (single batched stroke)
   ctx.strokeStyle = 'rgba(249, 168, 212, 0.16)';
   ctx.lineWidth = 1;
   const hStartX = Math.max(0, Math.floor(camera.x / 90) * 90);
   const hEndX = Math.min(5400, Math.ceil((camera.x + camera.width) / 90) * 90);
   const hStartY = Math.max(0, Math.floor(camera.y / 90) * 90);
   const hEndY = Math.min(4000, Math.ceil((camera.y + camera.height) / 90) * 90);
-  for (let x = hStartX; x <= hEndX; x += 90) { ctx.beginPath(); ctx.moveTo(x, hStartY); ctx.lineTo(x, hEndY); ctx.stroke(); }
-  for (let y = hStartY; y <= hEndY; y += 90) { ctx.beginPath(); ctx.moveTo(hStartX, y); ctx.lineTo(hEndX, y); ctx.stroke(); }
+  ctx.beginPath();
+  for (let x = hStartX; x <= hEndX; x += 90) { ctx.moveTo(x, hStartY); ctx.lineTo(x, hEndY); }
+  for (let y = hStartY; y <= hEndY; y += 90) { ctx.moveTo(hStartX, y); ctx.lineTo(hEndX, y); }
+  ctx.stroke();
 
   // Deterministic golden-rose marble mosaic inlays across visible 240x240 cells
   const hcStartX = Math.max(0, Math.floor(camera.x / 240));
@@ -1463,11 +1464,13 @@ function drawHorizon() {
     ctx.fillStyle = '#2e1065';
     ctx.fillRect(2383, 1360, 12, 2060);
     ctx.fillRect(3005, 1360, 12, 2060);
-    const bridgeGrad = ctx.createLinearGradient(2395, 1360, 3005, 3420);
-    bridgeGrad.addColorStop(0, 'rgba(250, 204, 21, 0.34)');
-    bridgeGrad.addColorStop(0.5, 'rgba(236, 72, 153, 0.36)');
-    bridgeGrad.addColorStop(1, 'rgba(192, 132, 252, 0.34)');
-    ctx.fillStyle = bridgeGrad;
+    if (!_horizonBridgeGrad) {
+      _horizonBridgeGrad = ctx.createLinearGradient(2395, 1360, 3005, 3420);
+      _horizonBridgeGrad.addColorStop(0, 'rgba(250, 204, 21, 0.34)');
+      _horizonBridgeGrad.addColorStop(0.5, 'rgba(236, 72, 153, 0.36)');
+      _horizonBridgeGrad.addColorStop(1, 'rgba(192, 132, 252, 0.34)');
+    }
+    ctx.fillStyle = _horizonBridgeGrad;
     ctx.fillRect(2395, 1360, 610, 2060);
     // Twin golden balustrade lines
     ctx.strokeStyle = 'rgba(250, 204, 21, 0.72)';
@@ -1591,7 +1594,7 @@ function drawHorizon() {
 function drawOffscreenThreatIndicators(dim) {
   if ((dim !== 'wasteland' && dim !== 'horizon') || !window.Entities || !Entities.player || !Entities.hostileNpcs) return;
 
-  const headerBottom = (document.querySelector('header')?.offsetHeight || 50) + 14;
+  const headerBottom = cachedHeaderHeight + 14;
   const padX = 22;
   const padTop = headerBottom + 10;
   const padBottom = canvas.width < 640 ? 150 : 28;
@@ -1626,17 +1629,23 @@ function drawOffscreenThreatIndicators(dim) {
     const iy = Math.max(padTop, Math.min(canvas.height - padBottom, screenY));
 
     const col = n.questId ? '#facc15' : (n.tier === 'boss' ? '#ff003c' : (n.tier === 'mid' ? '#f97316' : '#f43f5e'));
-    const pulse = 0.75 + Math.sin(Date.now() * 0.012) * 0.25;
+    const pulse = 0.75 + Math.sin(_frameNow * 0.012) * 0.25;
 
     ctx.save();
     ctx.translate(ix, iy);
     ctx.rotate(angle);
-    ctx.globalAlpha = pulse;
-    ctx.fillStyle = col;
-    ctx.shadowColor = col;
-    ctx.shadowBlur = 8;
-
     const sz = n.tier === 'boss' ? 9 : 6.5;
+    // Layered outer halo (replaces expensive shadowBlur)
+    ctx.globalAlpha = pulse * 0.35;
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    ctx.moveTo(sz + 3, 0);
+    ctx.lineTo(-sz - 2, -sz * 0.95);
+    ctx.lineTo(-sz * 0.45, 0);
+    ctx.lineTo(-sz - 2, sz * 0.95);
+    ctx.closePath();
+    ctx.fill();
+    ctx.globalAlpha = pulse;
     ctx.beginPath();
     ctx.moveTo(sz, 0);
     ctx.lineTo(-sz, -sz * 0.75);
@@ -1649,11 +1658,154 @@ function drawOffscreenThreatIndicators(dim) {
   ctx.restore();
 }
 
+// Cached offscreen static minimap layer (rebuilt only on dim/size/expand change)
+const _radarCache = { key: null, canvas: null };
+
+function getStaticRadarCanvas(dim, radarW, radarH, mapW, mapH, borderCol) {
+  const key = `${dim}|${radarW}|${radarH}|${camera.radarExpanded ? 1 : 0}`;
+  if (_radarCache.key === key && _radarCache.canvas) return _radarCache.canvas;
+  if (typeof document === 'undefined' || typeof document.createElement !== 'function') return null;
+  const off = document.createElement('canvas');
+  off.width = radarW;
+  off.height = radarH;
+  const octx = off.getContext && off.getContext('2d');
+  if (!octx || typeof octx.fillRect !== 'function') return null;
+
+  const sx = radarW / mapW;
+  const sy = radarH / mapH;
+
+  octx.fillStyle = 'rgba(7, 10, 18, 0.90)';
+  octx.fillRect(0, 0, radarW, radarH);
+  octx.strokeStyle = borderCol;
+  octx.lineWidth = 1.5;
+  octx.strokeRect(0, 0, radarW, radarH);
+
+  // Subtle Grid Inside Radar (single batched stroke)
+  octx.strokeStyle = 'rgba(148, 163, 184, 0.08)';
+  octx.lineWidth = 0.5;
+  octx.beginPath();
+  for (let gx = 1; gx < 4; gx++) {
+    octx.moveTo((radarW * gx) / 4, 0);
+    octx.lineTo((radarW * gx) / 4, radarH);
+  }
+  for (let gy = 1; gy < 3; gy++) {
+    octx.moveTo(0, (radarH * gy) / 3);
+    octx.lineTo(radarW, (radarH * gy) / 3);
+  }
+  octx.stroke();
+
+  if (dim === 'underground') {
+    octx.fillStyle = 'rgba(56, 189, 248, 0.16)'; octx.fillRect(35 * sx, 35 * sy, 600 * sx, 415 * sy);
+    octx.fillStyle = 'rgba(14, 165, 233, 0.20)'; octx.fillRect(800 * sx, 35 * sy, 500 * sx, 320 * sy);
+    octx.fillStyle = 'rgba(192, 132, 252, 0.18)'; octx.fillRect(1450 * sx, 35 * sy, 915 * sx, 445 * sy);
+    octx.fillStyle = 'rgba(100, 116, 139, 0.14)'; octx.fillRect(1450 * sx, 505 * sy, 915 * sx, 660 * sy);
+    octx.fillStyle = '#facc15';
+    [1650, 1800, 1950].forEach(ax => {
+      octx.fillRect(ax * sx, 120 * sy, Math.max(2.5, 70 * sx), Math.max(2.5, 70 * sy));
+    });
+    octx.fillStyle = '#ff003c'; octx.fillRect(180 * sx, 200 * sy, Math.max(3, 150 * sx), Math.max(2.5, 75 * sy));
+    octx.fillStyle = '#4ade80'; octx.fillRect(880 * sx, 120 * sy, Math.max(3, 160 * sx), Math.max(2.5, 90 * sy));
+    octx.fillStyle = '#a3e635'; octx.fillRect(1105 * sx, 120 * sy, Math.max(3, 165 * sx), Math.max(2.5, 90 * sy));
+    octx.strokeStyle = '#ec4899'; octx.lineWidth = 1.5;
+    octx.beginPath(); octx.arc(2240 * sx, 940 * sy, 3.5, 0, Math.PI * 2); octx.stroke();
+    if (camera.radarExpanded) {
+      octx.fillStyle = 'rgba(226, 232, 240, 0.85)';
+      octx.font = 'bold 7px "Share Tech Mono"';
+      octx.fillText('MERCH', 80 * sx, 160 * sy);
+      octx.fillText('STUDIO', 880 * sx, 105 * sy);
+      octx.fillText('ARCADE', 1660 * sx, 105 * sy);
+      octx.fillStyle = '#ec4899';
+      octx.fillText('WARP', 2060 * sx, 945 * sy);
+    }
+  } else if (dim === 'retrocade') {
+    octx.fillStyle = 'rgba(168, 85, 247, 0.16)'; octx.fillRect(35 * sx, 35 * sy, 645 * sx, 1130 * sy);
+    octx.fillStyle = 'rgba(236, 72, 153, 0.28)'; octx.fillRect(980 * sx, 420 * sy, 420 * sx, 320 * sy);
+    octx.fillStyle = 'rgba(0, 240, 255, 0.26)'; octx.fillRect(920 * sx, 120 * sy, 560 * sx, 145 * sy);
+    octx.fillStyle = 'rgba(250, 204, 21, 0.16)'; octx.fillRect(1750 * sx, 35 * sy, 615 * sx, 1130 * sy);
+    octx.fillStyle = '#facc15';
+    octx.fillRect(1880 * sx, 180 * sy, Math.max(3, 130 * sx), Math.max(2.5, 70 * sy));
+    octx.fillRect(2120 * sx, 180 * sy, Math.max(3, 150 * sx), Math.max(2.5, 70 * sy));
+    octx.fillStyle = '#00f0ff';
+    octx.fillRect(260 * sx, 220 * sy, Math.max(3, 160 * sx), Math.max(2.5, 100 * sy));
+    octx.strokeStyle = '#00f0ff'; octx.lineWidth = 1.5;
+    octx.beginPath(); octx.arc(840 * sx, 1090 * sy, 3.5, 0, Math.PI * 2); octx.stroke();
+    octx.strokeStyle = '#ff003c';
+    octx.beginPath(); octx.arc(1560 * sx, 1090 * sy, 3.5, 0, Math.PI * 2); octx.stroke();
+    if (camera.radarExpanded) {
+      octx.fillStyle = 'rgba(226, 232, 240, 0.85)';
+      octx.font = 'bold 7px "Share Tech Mono"';
+      octx.fillText('LOUNGE', 180 * sx, 560 * sy);
+      octx.fillText('DANCE', 1060 * sx, 600 * sy);
+      octx.fillText('CASINO', 1880 * sx, 560 * sy);
+    }
+  } else if (dim === 'wasteland') {
+    octx.fillStyle = 'rgba(74, 222, 128, 0.35)';
+    octx.fillRect(1650 * sx, 260 * sy, 900 * sx, 560 * sy);
+    octx.beginPath(); octx.arc(2300 * sx, 2900 * sy, 180 * sx, 0, Math.PI * 2); octx.fill();
+    octx.strokeStyle = '#ec4899'; octx.lineWidth = 1.5;
+    octx.beginPath(); octx.arc(690 * sx, 1060 * sy, 3.5, 0, Math.PI * 2); octx.stroke();
+    octx.strokeStyle = '#a855f7';
+    octx.beginPath(); octx.arc(3210 * sx, 200 * sy, 4, 0, Math.PI * 2); octx.stroke();
+    if (camera.radarExpanded) {
+      octx.fillStyle = '#4ade80'; octx.font = 'bold 7px "Share Tech Mono"';
+      octx.fillText('SANCTUARY', 1720 * sx, 580 * sy);
+      octx.fillText('BONFIRE', 2050 * sx, 2700 * sy);
+      octx.fillStyle = '#c084fc'; octx.fillText('RIFT', 3320 * sx, 260 * sy);
+    }
+  } else if (dim === 'horizon') {
+    octx.fillStyle = 'rgba(250, 204, 21, 0.25)'; octx.fillRect(1850 * sx, 220 * sy, 1700 * sx, 1140 * sy);
+    octx.fillStyle = 'rgba(244, 114, 182, 0.22)';
+    octx.fillRect(340 * sx, 2150 * sy, 1240 * sx, 1100 * sy);
+    octx.fillRect(3820 * sx, 2150 * sy, 1240 * sx, 1100 * sy);
+    octx.fillStyle = 'rgba(168, 85, 247, 0.22)';
+    octx.fillRect(340 * sx, 420 * sy, 1240 * sx, 1100 * sy);
+    octx.fillRect(3820 * sx, 420 * sy, 1240 * sx, 1100 * sy);
+    octx.fillStyle = 'rgba(74, 222, 128, 0.35)'; octx.fillRect(2360 * sx, 3420 * sy, 680 * sx, 460 * sy);
+    octx.strokeStyle = '#f472b6'; octx.lineWidth = 1.5;
+    octx.beginPath(); octx.arc(2970 * sx, 3800 * sy, 3.5, 0, Math.PI * 2); octx.stroke();
+    octx.strokeStyle = '#00f0ff';
+    octx.beginPath(); octx.arc(2430 * sx, 3800 * sy, 3.5, 0, Math.PI * 2); octx.stroke();
+    if (camera.radarExpanded) {
+      octx.fillStyle = '#fde047'; octx.font = 'bold 7px "Share Tech Mono"';
+      octx.fillText('CREATOR', 2420 * sx, 780 * sy);
+      octx.fillStyle = '#f9a8d4';
+      octx.fillText('CATHEDRAL', 500 * sx, 2700 * sy);
+      octx.fillText('EUPHORIA', 4020 * sx, 2700 * sy);
+      octx.fillStyle = '#4ade80'; octx.fillText('SAFE', 2520 * sx, 3650 * sy);
+    }
+  }
+
+  // Static Obstacles / Walls baked once
+  const obs = (window.Dimensions && typeof Dimensions.getActiveObstacles === 'function') ? Dimensions.getActiveObstacles() : [];
+  octx.fillStyle = 'rgba(148, 163, 184, 0.42)';
+  for (let i = 0; i < obs.length; i++) {
+    const o = obs[i];
+    octx.fillRect(o.x * sx, o.y * sy, Math.max(1, o.width * sx), Math.max(1, o.height * sy));
+  }
+
+  // Map Title Overlay
+  const mapLabels = {
+    underground: 'MAP // UNDERGROUND',
+    retrocade: 'MAP // NIRVANA',
+    wasteland: 'MAP // WASTELAND',
+    horizon: 'MAP // END NIRVANA'
+  };
+  octx.fillStyle = 'rgba(7, 10, 18, 0.75)';
+  octx.fillRect(2, radarH - 12, radarW - 4, 10);
+  octx.fillStyle = borderCol;
+  octx.font = 'bold 7.5px "Share Tech Mono"';
+  octx.fillText(mapLabels[dim] || 'TACTICAL MAP', 5, radarH - 4);
+
+  _radarCache.key = key;
+  _radarCache.canvas = off;
+  return off;
+}
+
 function drawTacticalRadar(dim) {
   if (!window.Entities || !Entities.player) return;
 
   const isMobile = canvas.width < 640;
-  const headerBottom = (document.querySelector('header')?.offsetHeight || 50) + 6;
+  const headerBottom = cachedHeaderHeight + 6;
   const dimCfg = (window.State && State.DIMENSIONS && State.DIMENSIONS[dim])
     ? State.DIMENSIONS[dim]
     : { width: 2400, height: 1200, name: dim.toUpperCase() };
@@ -1678,254 +1830,86 @@ function drawTacticalRadar(dim) {
   };
   const borderCol = themeColors[dim] || '#00f0ff';
 
-  ctx.save();
-  ctx.fillStyle = 'rgba(7, 10, 18, 0.90)';
-  ctx.fillRect(rx, ry, radarW, radarH);
-  ctx.strokeStyle = borderCol;
-  ctx.lineWidth = 1.5;
-  ctx.strokeRect(rx, ry, radarW, radarH);
-
   const sx = radarW / mapW;
   const sy = radarH / mapH;
 
-  // Subtle Grid Inside Radar
-  ctx.strokeStyle = 'rgba(148, 163, 184, 0.08)';
-  ctx.lineWidth = 0.5;
-  for (let gx = 1; gx < 4; gx++) {
-    ctx.beginPath();
-    ctx.moveTo(rx + (radarW * gx) / 4, ry);
-    ctx.lineTo(rx + (radarW * gx) / 4, ry + radarH);
-    ctx.stroke();
-  }
-  for (let gy = 1; gy < 3; gy++) {
-    ctx.beginPath();
-    ctx.moveTo(rx, ry + (radarH * gy) / 3);
-    ctx.lineTo(rx + radarW, ry + (radarH * gy) / 3);
-    ctx.stroke();
+  ctx.save();
+  const staticRadar = getStaticRadarCanvas(dim, radarW, radarH, mapW, mapH, borderCol);
+  if (staticRadar && typeof ctx.drawImage === 'function') {
+    ctx.drawImage(staticRadar, rx, ry);
+  } else {
+    ctx.fillStyle = 'rgba(7, 10, 18, 0.90)';
+    ctx.fillRect(rx, ry, radarW, radarH);
+    ctx.strokeStyle = borderCol;
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(rx, ry, radarW, radarH);
   }
 
-  // 1. Dimension-Specific Zone Highlights & Portals
-  if (dim === 'underground') {
-    // Tuning Bay / Merch
-    ctx.fillStyle = 'rgba(56, 189, 248, 0.16)';
-    ctx.fillRect(rx + 35 * sx, ry + 35 * sy, 600 * sx, 415 * sy);
-    // Mastering Suite
-    ctx.fillStyle = 'rgba(14, 165, 233, 0.20)';
-    ctx.fillRect(rx + 800 * sx, ry + 35 * sy, 500 * sx, 320 * sy);
-    // Neo-Arcade Concourse
-    ctx.fillStyle = 'rgba(192, 132, 252, 0.18)';
-    ctx.fillRect(rx + 1450 * sx, ry + 35 * sy, 915 * sx, 445 * sy);
-    // Generator Annex
-    ctx.fillStyle = 'rgba(100, 116, 139, 0.14)';
-    ctx.fillRect(rx + 1450 * sx, ry + 505 * sy, 915 * sx, 660 * sy);
-
-    // 3 Arcade Cabinets (Gold markers)
-    ctx.fillStyle = '#facc15';
-    [1650, 1800, 1950].forEach(ax => {
-      ctx.fillRect(rx + ax * sx, ry + 120 * sy, Math.max(2.5, 70 * sx), Math.max(2.5, 70 * sy));
+  // Dynamic Destructible Doors in Wasteland (Orange)
+  if (dim === 'wasteland' && window.Dimensions && Dimensions.destructibleDoors) {
+    ctx.fillStyle = '#f97316';
+    Dimensions.destructibleDoors.forEach(d => {
+      if (!d.shattered) {
+        ctx.fillRect(rx + d.x * sx - 1, ry + d.y * sy - 1, Math.max(2.5, d.width * sx), Math.max(2.5, d.height * sy));
+      }
     });
-
-    // Trunk Merch & Mastering Console
-    ctx.fillStyle = '#ff003c';
-    ctx.fillRect(rx + 180 * sx, ry + 200 * sy, Math.max(3, 150 * sx), Math.max(2.5, 75 * sy));
-    ctx.fillStyle = '#4ade80';
-    ctx.fillRect(rx + 880 * sx, ry + 120 * sy, Math.max(3, 160 * sx), Math.max(2.5, 90 * sy));
-    ctx.fillStyle = '#a3e635';
-    ctx.fillRect(rx + 1105 * sx, ry + 120 * sy, Math.max(3, 165 * sx), Math.max(2.5, 90 * sy));
-
-    // Warp Portal to Retrocade (2200, 900)
-    ctx.strokeStyle = '#ec4899';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.arc(rx + 2240 * sx, ry + 940 * sy, 3.5, 0, Math.PI * 2);
-    ctx.stroke();
-
-    if (camera.radarExpanded) {
-      ctx.fillStyle = 'rgba(226, 232, 240, 0.85)';
-      ctx.font = 'bold 7px "Share Tech Mono"';
-      ctx.fillText('MERCH', rx + 80 * sx, ry + 160 * sy);
-      ctx.fillText('STUDIO', rx + 880 * sx, ry + 105 * sy);
-      ctx.fillText('ARCADE', rx + 1660 * sx, ry + 105 * sy);
-      ctx.fillStyle = '#ec4899';
-      ctx.fillText('WARP', rx + 2060 * sx, ry + 945 * sy);
-    }
-  } else if (dim === 'retrocade') {
-    // West Lounge
-    ctx.fillStyle = 'rgba(168, 85, 247, 0.16)';
-    ctx.fillRect(rx + 35 * sx, ry + 35 * sy, 645 * sx, 1130 * sy);
-    // Dance Floor (Center)
-    ctx.fillStyle = 'rgba(236, 72, 153, 0.28)';
-    ctx.fillRect(rx + 980 * sx, ry + 420 * sy, 420 * sx, 320 * sy);
-    // DJ Stage
-    ctx.fillStyle = 'rgba(0, 240, 255, 0.26)';
-    ctx.fillRect(rx + 920 * sx, ry + 120 * sy, 560 * sx, 145 * sy);
-    // East Casino Wing
-    ctx.fillStyle = 'rgba(250, 204, 21, 0.16)';
-    ctx.fillRect(rx + 1750 * sx, ry + 35 * sy, 615 * sx, 1130 * sy);
-
-    // Slot Machines & Music Kiosk
-    ctx.fillStyle = '#facc15';
-    ctx.fillRect(rx + 1880 * sx, ry + 180 * sy, Math.max(3, 130 * sx), Math.max(2.5, 70 * sy));
-    ctx.fillRect(rx + 2120 * sx, ry + 180 * sy, Math.max(3, 150 * sx), Math.max(2.5, 70 * sy));
-    ctx.fillStyle = '#00f0ff';
-    ctx.fillRect(rx + 260 * sx, ry + 220 * sy, Math.max(3, 160 * sx), Math.max(2.5, 100 * sy));
-
-    // Portals: Underground (800, 1050) & Wasteland (1520, 1050)
-    ctx.strokeStyle = '#00f0ff';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.arc(rx + 840 * sx, ry + 1090 * sy, 3.5, 0, Math.PI * 2);
-    ctx.stroke();
-
-    ctx.strokeStyle = '#ff003c';
-    ctx.beginPath();
-    ctx.arc(rx + 1560 * sx, ry + 1090 * sy, 3.5, 0, Math.PI * 2);
-    ctx.stroke();
-
-    if (camera.radarExpanded) {
-      ctx.fillStyle = 'rgba(226, 232, 240, 0.85)';
-      ctx.font = 'bold 7px "Share Tech Mono"';
-      ctx.fillText('LOUNGE', rx + 180 * sx, ry + 560 * sy);
-      ctx.fillText('DANCE', rx + 1060 * sx, ry + 600 * sy);
-      ctx.fillText('CASINO', rx + 1880 * sx, ry + 560 * sy);
-    }
-  } else if (dim === 'wasteland') {
-    // Safe Zones (Green)
-    ctx.fillStyle = 'rgba(74, 222, 128, 0.35)';
-    ctx.fillRect(rx + 1650 * sx, ry + 260 * sy, 900 * sx, 560 * sy);
-    ctx.beginPath();
-    ctx.arc(rx + 2300 * sx, ry + 2900 * sy, 180 * sx, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Destructible Doors (Orange)
-    if (window.Dimensions && Dimensions.destructibleDoors) {
-      ctx.fillStyle = '#f97316';
-      Dimensions.destructibleDoors.forEach(d => {
-        if (!d.shattered) {
-          ctx.fillRect(rx + d.x * sx - 1, ry + d.y * sy - 1, Math.max(2.5, d.width * sx), Math.max(2.5, d.height * sy));
-        }
-      });
-    }
-
-    // Portals: Retrocade Return (650, 1020) & 100-Tape End Nirvana Gate (3120, 150)
-    ctx.strokeStyle = '#ec4899';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.arc(rx + 690 * sx, ry + 1060 * sy, 3.5, 0, Math.PI * 2);
-    ctx.stroke();
-
-    ctx.strokeStyle = '#a855f7';
-    ctx.beginPath();
-    ctx.arc(rx + 3210 * sx, ry + 200 * sy, 4, 0, Math.PI * 2);
-    ctx.stroke();
-
-    if (camera.radarExpanded) {
-      ctx.fillStyle = '#4ade80';
-      ctx.font = 'bold 7px "Share Tech Mono"';
-      ctx.fillText('SANCTUARY', rx + 1720 * sx, ry + 580 * sy);
-      ctx.fillText('BONFIRE', rx + 2050 * sx, ry + 2700 * sy);
-      ctx.fillStyle = '#c084fc';
-      ctx.fillText('RIFT', rx + 3320 * sx, ry + 260 * sy);
-    }
-  } else if (dim === 'horizon') {
-    // End Nirvana Strongholds, Bridge & Safe Sanctuary on Radar (5400 x 4000)
-    ctx.fillStyle = 'rgba(250, 204, 21, 0.25)';
-    ctx.fillRect(rx + 1850 * sx, ry + 220 * sy, 1700 * sx, 1140 * sy); // Throne of Eternity
-    ctx.fillStyle = 'rgba(244, 114, 182, 0.22)';
-    ctx.fillRect(rx + 340 * sx, ry + 2150 * sy, 1240 * sx, 1100 * sy); // Cathedral
-    ctx.fillRect(rx + 3820 * sx, ry + 2150 * sy, 1240 * sx, 1100 * sy); // Euphoria Citadel
-    ctx.fillStyle = 'rgba(168, 85, 247, 0.22)';
-    ctx.fillRect(rx + 340 * sx, ry + 420 * sy, 1240 * sx, 1100 * sy);  // Conservatory
-    ctx.fillRect(rx + 3820 * sx, ry + 420 * sy, 1240 * sx, 1100 * sy); // Bastion
-    // Safe Plaza
-    ctx.fillStyle = 'rgba(74, 222, 128, 0.35)';
-    ctx.fillRect(rx + 2360 * sx, ry + 3420 * sy, 680 * sx, 460 * sy);
-
-    // Return Portals
-    ctx.strokeStyle = '#f472b6';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath(); ctx.arc(rx + 2970 * sx, ry + 3800 * sy, 3.5, 0, Math.PI * 2); ctx.stroke();
-    ctx.strokeStyle = '#00f0ff';
-    ctx.beginPath(); ctx.arc(rx + 2430 * sx, ry + 3800 * sy, 3.5, 0, Math.PI * 2); ctx.stroke();
-
-    if (camera.radarExpanded) {
-      ctx.fillStyle = '#fde047';
-      ctx.font = 'bold 7px "Share Tech Mono"';
-      ctx.fillText('CREATOR', rx + 2420 * sx, ry + 780 * sy);
-      ctx.fillStyle = '#f9a8d4';
-      ctx.fillText('CATHEDRAL', rx + 500 * sx, ry + 2700 * sy);
-      ctx.fillText('EUPHORIA', rx + 4020 * sx, ry + 2700 * sy);
-      ctx.fillStyle = '#4ade80';
-      ctx.fillText('SAFE', rx + 2520 * sx, ry + 3650 * sy);
-    }
   }
-
-  // 2. Obstacles / Walls
-  const obs = (window.Dimensions && typeof Dimensions.getActiveObstacles === 'function') ? Dimensions.getActiveObstacles() : [];
-  ctx.fillStyle = 'rgba(148, 163, 184, 0.42)';
-  obs.forEach(o => {
-    ctx.fillRect(rx + o.x * sx, ry + o.y * sy, Math.max(1, o.width * sx), Math.max(1, o.height * sy));
-  });
 
   // 3. Undiscovered Lore Tapes (Amber dots)
   if (window.State && Array.isArray(State.loreTapes)) {
+    const found = (State.userProfile && State.userProfile.discoveredLoreTapes) || [];
     ctx.fillStyle = '#f59e0b';
-    State.loreTapes.forEach(t => {
-      if (t.dim === dim) {
-        const isFound = State.userProfile && State.userProfile.discoveredLoreTapes && State.userProfile.discoveredLoreTapes.includes(t.id);
-        if (!isFound) {
-          ctx.fillRect(rx + t.x * sx - 1.5, ry + t.y * sy - 1.5, 3, 3);
-        }
+    for (let i = 0; i < State.loreTapes.length; i++) {
+      const t = State.loreTapes[i];
+      if (t.dim === dim && !found.includes(t.id)) {
+        ctx.fillRect(rx + t.x * sx - 1.5, ry + t.y * sy - 1.5, 3, 3);
       }
-    });
+    }
   }
 
   // 4. Unopened Chests (Gold dots)
   const chests = (window.Dimensions && typeof Dimensions.getActiveChests === 'function') ? Dimensions.getActiveChests() : [];
-  ctx.fillStyle = '#facc15';
-  chests.forEach(c => {
-    if (!c.opened) {
-      ctx.fillRect(rx + c.x * sx - 1.5, ry + c.y * sy - 1.5, 3, 3);
+  if (chests.length > 0) {
+    ctx.fillStyle = '#facc15';
+    for (let i = 0; i < chests.length; i++) {
+      const c = chests[i];
+      if (!c.opened) ctx.fillRect(rx + c.x * sx - 1.5, ry + c.y * sy - 1.5, 3, 3);
     }
-  });
+  }
 
   // 5. Friendly NPCs (Emerald dots)
   if (Entities.friendlyNpcs && Entities.friendlyNpcs[dim]) {
     ctx.fillStyle = '#4ade80';
-    Entities.friendlyNpcs[dim].forEach(fn => {
-      ctx.fillRect(rx + fn.x * sx - 1.5, ry + fn.y * sy - 1.5, 3, 3);
-    });
+    const fns = Entities.friendlyNpcs[dim];
+    for (let i = 0; i < fns.length; i++) {
+      ctx.fillRect(rx + fns[i].x * sx - 1.5, ry + fns[i].y * sy - 1.5, 3, 3);
+    }
   }
 
-  // 6. Hostiles, Quest Targets & World Bosses
+  // 6. Hostiles, Quest Targets & World Bosses (fast fillRect dots)
   if (Entities.hostileNpcs && (dim === 'wasteland' || dim === 'horizon')) {
-    Entities.hostileNpcs.forEach(n => {
-      if (!n.alive || (n.dim || 'wasteland') !== dim) return;
+    const hns = Entities.hostileNpcs;
+    for (let i = 0; i < hns.length; i++) {
+      const n = hns[i];
+      if (!n.alive || (n.dim || 'wasteland') !== dim) continue;
       if (n.questId) {
         ctx.fillStyle = '#facc15';
-        ctx.beginPath();
-        ctx.arc(rx + n.x * sx, ry + n.y * sy, 3.2, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.fillRect(rx + n.x * sx - 2.5, ry + n.y * sy - 2.5, 5, 5);
       } else if (n.tier === 'boss') {
         ctx.fillStyle = '#ff003c';
-        ctx.beginPath();
-        ctx.arc(rx + n.x * sx, ry + n.y * sy, 3.5, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.fillRect(rx + n.x * sx - 3, ry + n.y * sy - 3, 6, 6);
       } else {
         ctx.fillStyle = n.tier === 'mid' ? '#f97316' : 'rgba(244, 63, 94, 0.72)';
         ctx.fillRect(rx + n.x * sx - 1, ry + n.y * sy - 1, 2, 2);
       }
-    });
+    }
   }
 
-  // 6b. Active Quest Secret Items on Minimap (Lime/Cyan beacons)
+  // 6b. Active Quest Secret Items on Minimap (Lime beacons)
   if (window.QuestSystem && Array.isArray(QuestSystem.activeSecretItems)) {
+    ctx.fillStyle = '#a3e635';
     QuestSystem.activeSecretItems.forEach(si => {
-      if (si.dim !== dim) return;
-      ctx.fillStyle = '#a3e635';
-      ctx.beginPath();
-      ctx.arc(rx + si.x * sx, ry + si.y * sy, 3.2, 0, Math.PI * 2);
-      ctx.fill();
+      if (si.dim === dim) ctx.fillRect(rx + si.x * sx - 2.5, ry + si.y * sy - 2.5, 5, 5);
     });
   }
 
@@ -1940,29 +1924,13 @@ function drawTacticalRadar(dim) {
     ctx.strokeRect(vx, vy, vw, vh);
   }
 
-  // 8. Player Position & Direction Indicator
+  // 8. Player Position Dot
   const px = rx + Entities.player.x * sx;
   const py = ry + Entities.player.y * sy;
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(px - 3.5, py - 3.5, 7, 7);
   ctx.fillStyle = '#00f0ff';
-  ctx.beginPath();
-  ctx.arc(px, py, 3.5, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = '#ffffff';
-  ctx.lineWidth = 1;
-  ctx.stroke();
-
-  // Map Title Overlay
-  const mapLabels = {
-    underground: 'MAP // UNDERGROUND',
-    retrocade: 'MAP // NIRVANA',
-    wasteland: 'MAP // WASTELAND',
-    horizon: 'MAP // END NIRVANA'
-  };
-  ctx.fillStyle = 'rgba(7, 10, 18, 0.75)';
-  ctx.fillRect(rx + 2, ry + radarH - 12, radarW - 4, 10);
-  ctx.fillStyle = borderCol;
-  ctx.font = 'bold 7.5px "Share Tech Mono"';
-  ctx.fillText(mapLabels[dim] || 'TACTICAL MAP', rx + 5, ry + radarH - 4);
+  ctx.fillRect(px - 2.5, py - 2.5, 5, 5);
 
   // 9. Interactive Zoom & Map Expand Control Pills Below Radar
   const btnY = ry + radarH + 4;
@@ -1972,7 +1940,6 @@ function drawTacticalRadar(dim) {
   camera.zoomBtnBounds = { x: rx, y: btnY, w: halfW, h: btnH };
   camera.mapBtnBounds = { x: rx + halfW + 4, y: btnY, w: radarW - halfW - 4, h: btnH };
 
-  // Zoom Pill
   ctx.fillStyle = 'rgba(11, 15, 25, 0.92)';
   ctx.fillRect(camera.zoomBtnBounds.x, camera.zoomBtnBounds.y, camera.zoomBtnBounds.w, camera.zoomBtnBounds.h);
   ctx.strokeStyle = '#00f0ff';
@@ -1987,7 +1954,6 @@ function drawTacticalRadar(dim) {
   ctx.textAlign = 'center';
   ctx.fillText(`🔍 ${zoomTag}`, camera.zoomBtnBounds.x + camera.zoomBtnBounds.w / 2, btnY + btnH - 5);
 
-  // Map Expand Pill
   ctx.fillStyle = 'rgba(11, 15, 25, 0.92)';
   ctx.fillRect(camera.mapBtnBounds.x, camera.mapBtnBounds.y, camera.mapBtnBounds.w, camera.mapBtnBounds.h);
   ctx.strokeStyle = borderCol;
@@ -2000,8 +1966,9 @@ function drawTacticalRadar(dim) {
 }
 
 function drawConnerCadeBonfire() {
+  if (!isRectInView(2100, 2700, 400, 400, 40)) return;
   const bx = 2300, by = 2900;
-  const time = Date.now() / 150;
+  const time = _frameNow / 150;
   const pulse = Math.sin(time) * 10;
 
   ctx.save();
@@ -2013,14 +1980,12 @@ function drawConnerCadeBonfire() {
   ctx.arc(bx, by, 180 + Math.sin(time * 0.4) * 4, 0, Math.PI * 2);
   ctx.stroke();
 
-  const grad = ctx.createRadialGradient(bx, by, 15, bx, by, 180);
-  grad.addColorStop(0, 'rgba(251, 146, 60, 0.22)');
-  grad.addColorStop(0.7, 'rgba(234, 88, 12, 0.08)');
-  grad.addColorStop(1, 'transparent');
-  ctx.fillStyle = grad;
-  ctx.beginPath();
-  ctx.arc(bx, by, 180, 0, Math.PI * 2);
-  ctx.fill();
+  const bGlow = getGlowSprite(251, 146, 60);
+  if (bGlow && typeof ctx.drawImage === 'function') {
+    ctx.globalAlpha = 0.28;
+    ctx.drawImage(bGlow, bx - 180, by - 180, 360, 360);
+    ctx.globalAlpha = 1.0;
+  }
 
   ctx.fillStyle = '#44403c';
   for (let a = 0; a < Math.PI * 2; a += Math.PI / 6) {
@@ -2072,32 +2037,33 @@ function drawConnerCadeBonfire() {
 
 function drawAmbientDustOverlay(dim) {
   ctx.save();
-  const t = Date.now() * 0.001;
+  const t = _frameNow * 0.001;
   if (dim === 'underground') {
-    // 24 drifting shop dust / cyan data motes
-    for (let i = 0; i < 24; i++) {
-      const x = ((i * 113 + t * (12 + (i % 4) * 4)) % (canvas.width + 40)) - 20;
-      const y = ((i * 79 + Math.sin(t * 0.9 + i) * 18 + t * (6 + (i % 3) * 3)) % (canvas.height + 40)) - 20;
-      ctx.globalAlpha = 0.20 + Math.sin(t * 1.8 + i) * 0.12;
-      ctx.fillStyle = i % 3 === 0 ? '#00f0ff' : '#cbd5e1';
-      const sz = i % 4 === 0 ? 2.6 : 1.6;
-      ctx.fillRect(x, y, sz, sz);
+    ctx.globalAlpha = 0.24;
+    ctx.fillStyle = '#00f0ff';
+    for (let i = 0; i < 14; i += 2) {
+      const x = ((i * 173 + t * (12 + (i % 4) * 4)) % (canvas.width + 40)) - 20;
+      const y = ((i * 109 + Math.sin(t * 0.9 + i) * 14 + t * 7) % (canvas.height + 40)) - 20;
+      ctx.fillRect(x, y, 2.5, 2.5);
+    }
+    ctx.fillStyle = '#cbd5e1';
+    for (let i = 1; i < 14; i += 2) {
+      const x = ((i * 173 + t * (10 + (i % 3) * 4)) % (canvas.width + 40)) - 20;
+      const y = ((i * 109 + Math.sin(t * 0.8 + i) * 14 + t * 6) % (canvas.height + 40)) - 20;
+      ctx.fillRect(x, y, 1.8, 1.8);
     }
   } else if (dim === 'retrocade') {
-    // 26 floating club neon bokeh flecks reactive to AudioEngine beat
     const audioTel = (window.AudioEngine && typeof AudioEngine.getAudioTelemetry === 'function')
       ? AudioEngine.getAudioTelemetry()
       : { active: false, subEnergy: 0, onBeat: false };
-    const beatScale = audioTel.active ? (1 + (audioTel.subEnergy || 0) * 0.65) : 1;
+    const sz = audioTel.active ? (3 + (audioTel.subEnergy || 0) * 2.2) : 3;
     const cols = ['#ec4899', '#00f0ff', '#a855f7', '#facc15'];
-    for (let i = 0; i < 26; i++) {
-      const x = ((i * 127 + t * (10 + (i % 5) * 4)) % (canvas.width + 40)) - 20;
-      const y = canvas.height - (((i * 83 + t * (16 + (i % 4) * 5)) % (canvas.height + 40)) - 20);
-      ctx.globalAlpha = (audioTel.onBeat ? 0.34 : 0.22) + Math.sin(t * 2.2 + i) * 0.10;
-      ctx.fillStyle = cols[i % cols.length];
-      ctx.beginPath();
-      ctx.arc(x, y, (i % 3 === 0 ? 3.2 : 2.0) * beatScale, 0, Math.PI * 2);
-      ctx.fill();
+    ctx.globalAlpha = audioTel.onBeat ? 0.34 : 0.22;
+    for (let i = 0; i < 14; i++) {
+      const x = ((i * 167 + t * (10 + (i % 5) * 4)) % (canvas.width + 40)) - 20;
+      const y = canvas.height - (((i * 113 + t * (15 + (i % 4) * 5)) % (canvas.height + 40)) - 20);
+      ctx.fillStyle = cols[i & 3];
+      ctx.fillRect(x, y, sz, sz);
     }
   }
   ctx.restore();
@@ -2106,67 +2072,59 @@ function drawAmbientDustOverlay(dim) {
 function drawNirvanaSkyParticles() {
   ctx.save();
   const cols = ['#f9a8d4', '#facc15', '#c084fc', '#fdf4ff'];
-  const nowS = Date.now() * 0.0008;
-  for (let i = 0; i < 30; i++) {
+  const nowS = _frameNow * 0.0008;
+  ctx.globalAlpha = 0.32;
+  for (let i = 0; i < 18; i++) {
     const t = nowS + i * 2.1;
-    const x = ((i * 97 + t * 28) % (canvas.width + 40)) - 20;
-    const y = canvas.height - (((i * 63 + t * 22) % (canvas.height + 40)) - 20);
-    ctx.globalAlpha = 0.28 + Math.sin(t * 2.5 + i) * 0.16;
-    ctx.fillStyle = cols[i % cols.length];
-    if (i % 4 === 0) {
-      // Soft rising diamond sparkle
-      const r = 4.2 + Math.sin(t * 3 + i) * 1.1;
-      ctx.beginPath();
-      ctx.moveTo(x, y - r);
-      ctx.lineTo(x + r * 0.7, y);
-      ctx.lineTo(x, y + r);
-      ctx.lineTo(x - r * 0.7, y);
-      ctx.closePath();
-      ctx.fill();
-    } else {
-      const sz = i % 3 === 0 ? 4 : 2.5;
-      ctx.fillRect(x, y, sz, sz);
-    }
+    const x = ((i * 131 + t * 28) % (canvas.width + 40)) - 20;
+    const y = canvas.height - (((i * 89 + t * 22) % (canvas.height + 40)) - 20);
+    ctx.fillStyle = cols[i & 3];
+    const sz = i % 3 === 0 ? 4 : 2.5;
+    ctx.fillRect(x, y, sz, sz);
   }
   ctx.restore();
 }
 
 function drawRainOverlay() {
   ctx.save();
+  // Single batched stroke for all raindrops
   ctx.strokeStyle = 'rgba(125, 211, 252, 0.30)';
   ctx.lineWidth = 1.2;
-
-  rainDrops.forEach(r => {
+  ctx.beginPath();
+  for (let i = 0; i < rainDrops.length; i++) {
+    const r = rainDrops[i];
     r.x += 2;
     r.y += r.speed;
     if (r.y > canvas.height) {
       r.y = -20;
       r.x = Math.random() * canvas.width;
-      ctx.beginPath();
-      ctx.arc(r.x, canvas.height - 10, 4, 0, Math.PI * 2);
-      ctx.strokeStyle = 'rgba(0, 240, 255, 0.25)';
-      ctx.stroke();
     }
-    ctx.beginPath();
     ctx.moveTo(r.x, r.y);
     ctx.lineTo(r.x + 3, r.y + r.len);
-    ctx.stroke();
-  });
+  }
+  ctx.stroke();
 
-  // Drifting glowing Wasteland ash/ember motes
-  const emberT = Date.now() * 0.001;
-  for (let e = 0; e < 42; e++) {
-    const ex = ((e * 137 + emberT * (18 + (e % 5) * 6)) % (canvas.width + 40)) - 20;
-    const ey = canvas.height - (((e * 89 + emberT * (24 + (e % 4) * 7)) % (canvas.height + 40)) - 20);
-    ctx.fillStyle = (e % 3 === 0) ? 'rgba(0, 240, 255, 0.45)' : 'rgba(251, 146, 60, 0.55)';
-    const esz = (e % 4 === 0) ? 2.6 : 1.7;
-    ctx.fillRect(ex, ey, esz, esz);
+  // Lean 2-color ember motes (16 total)
+  const emberT = _frameNow * 0.001;
+  ctx.fillStyle = 'rgba(251, 146, 60, 0.50)';
+  for (let e = 0; e < 16; e++) {
+    if ((e % 3) === 0) continue;
+    const ex = ((e * 179 + emberT * (18 + (e % 5) * 6)) % (canvas.width + 40)) - 20;
+    const ey = canvas.height - (((e * 113 + emberT * (24 + (e % 4) * 7)) % (canvas.height + 40)) - 20);
+    ctx.fillRect(ex, ey, 2, 2);
+  }
+  ctx.fillStyle = 'rgba(0, 240, 255, 0.42)';
+  for (let e = 0; e < 16; e += 3) {
+    const ex = ((e * 179 + emberT * (18 + (e % 5) * 6)) % (canvas.width + 40)) - 20;
+    const ey = canvas.height - (((e * 113 + emberT * (24 + (e % 4) * 7)) % (canvas.height + 40)) - 20);
+    ctx.fillRect(ex, ey, 2.5, 2.5);
   }
 
   ctx.restore();
 }
 
 function drawHoldingChamberInterior() {
+  if (!isRectInView(3180, 3830, 820, 230, 40)) return;
   const tvX = 3200, tvY = 3850;
   ctx.fillStyle = '#292524'; ctx.fillRect(tvX, tvY, 52, 40);
   ctx.fillStyle = Math.random() < 0.5 ? '#e0f2fe' : '#ffffff';
@@ -2194,17 +2152,18 @@ function drawHoldingChamberInterior() {
 }
 
 function drawPortalsAndEntities(dim) {
-  // Friendly NPCs (+ Quest ! / ? Indicators)
+  // Friendly NPCs (+ Quest ! / ? Indicators, viewport-culled)
   if (typeof Entities !== 'undefined' && Entities.friendlyNpcs) {
     (Entities.friendlyNpcs[dim] || []).forEach(n => {
-      const bob = n.dancePhase !== undefined ? Math.sin((Date.now() / 150) + n.dancePhase) * 3.5 : 0;
+      if (!isRectInView(n.x - 20, n.y - 30, 70, 80, 40)) return;
+      const bob = n.dancePhase !== undefined ? Math.sin((_frameNow / 150) + n.dancePhase) * 3.5 : 0;
       drawPixelCharacter(n.x, n.y + bob, n.coat, n.visor, n.pants, 'down', false, 0);
       ctx.fillStyle = '#ffffff'; ctx.font = 'bold 9px "Share Tech Mono"';
       ctx.fillText(n.name, n.x - 12, n.y - 8);
       if (window.QuestSystem && typeof QuestSystem.getNpcBadge === 'function') {
         const badge = QuestSystem.getNpcBadge(n.id);
         if (badge) {
-          const qBob = Math.sin(Date.now() / 160) * 3;
+          const qBob = Math.sin(_frameNow / 160) * 3;
           ctx.save();
           ctx.fillStyle = badge === '?' ? '#facc15' : '#a3e635';
           ctx.font = 'bold 14px "Chakra Petch"';
@@ -2216,12 +2175,12 @@ function drawPortalsAndEntities(dim) {
     });
   }
 
-  // Quest-Gated Secret Items (Only spawned when questline is accepted)
+  // Quest-Gated Secret Items (viewport-culled)
   if (window.QuestSystem && Array.isArray(QuestSystem.activeSecretItems)) {
     QuestSystem.activeSecretItems.forEach(si => {
-      if (si.dim !== dim) return;
-      const pulse = 14 + Math.sin(Date.now() / 150) * 3;
-      const floatY = si.y + Math.sin(Date.now() / 190 + si.x) * 4;
+      if (si.dim !== dim || !isRectInView(si.x - 30, si.y - 30, 60, 60, 40)) return;
+      const pulse = 14 + Math.sin(_frameNow / 150) * 3;
+      const floatY = si.y + Math.sin(_frameNow / 190 + si.x) * 4;
       ctx.save();
       ctx.strokeStyle = si.color || '#00f0ff';
       ctx.lineWidth = 2;
@@ -2238,17 +2197,17 @@ function drawPortalsAndEntities(dim) {
     });
   }
 
-  // Interactive Lore Cassettes Rendering
+  // Interactive Lore Cassettes Rendering (viewport-culled)
   if (window.State && Array.isArray(State.loreTapes)) {
     State.loreTapes.forEach(t => {
-      if (t.dim === dim) {
+      if (t.dim === dim && isRectInView(t.x - 30, t.y - 30, 60, 60, 40)) {
         const isFound = State.userProfile && State.userProfile.discoveredLoreTapes && State.userProfile.discoveredLoreTapes.includes(t.id);
-        const floatBob = Math.sin(Date.now() / 200 + t.x) * 4;
+        const floatBob = Math.sin(_frameNow / 200 + t.x) * 4;
 
         ctx.save();
         ctx.fillStyle = isFound ? 'rgba(156, 163, 175, 0.35)' : 'rgba(245, 158, 11, 0.45)';
         ctx.beginPath();
-        ctx.arc(t.x, t.y + floatBob, 14 + Math.sin(Date.now() / 150) * 3, 0, Math.PI * 2);
+        ctx.arc(t.x, t.y + floatBob, 14 + Math.sin(_frameNow / 150) * 3, 0, Math.PI * 2);
         ctx.fill();
 
         ctx.fillStyle = isFound ? '#374151' : '#b45309';
@@ -2482,10 +2441,11 @@ function drawPortalsAndEntities(dim) {
     });
   }
 
-  // Wasteland & Horizon Enemies (With Hit-Flash, Squash-Stretch, Poise Bar & Stagger Stars)
+  // Wasteland & Horizon Enemies (Strictly Viewport-Culled)
   if ((dim === 'wasteland' || dim === 'horizon') && typeof Entities !== 'undefined' && Entities.hostileNpcs) {
     Entities.hostileNpcs.forEach(n => {
       if (!n.alive || (n.dim || 'wasteland') !== dim) return;
+      if (!isRectInView(n.x - 60, n.y - 60, (n.width || 30) + 120, (n.height || 40) + 120, 40)) return;
       const isHit = n.hitFlash > 0;
       const coatCol = isHit ? '#ffffff' : n.coat;
       const visorCol = isHit ? '#00f0ff' : n.visor;
@@ -2596,31 +2556,29 @@ function drawPortalsAndEntities(dim) {
     });
   }
 
-  // Bouncing 3D-Height Debris Shards (ground shadow + elevated spinning shard)
+  // Bouncing 3D-Height Debris Shards (culled & batched)
   if (typeof Combat !== 'undefined' && Combat.debrisShards && Combat.debrisShards.length > 0) {
-    Combat.debrisShards.forEach(d => {
+    ctx.save();
+    for (let i = 0; i < Combat.debrisShards.length; i++) {
+      const d = Combat.debrisShards[i];
+      if (!isRectInView(d.x - 12, d.y - d.z - 12, 24, 24 + d.z, 20)) continue;
       const ratio = Math.max(0, d.life / (d.maxLife || 60));
-      ctx.save();
-      ctx.globalAlpha = ratio * 0.4;
+      ctx.globalAlpha = ratio * 0.38;
       ctx.fillStyle = '#000000';
-      ctx.beginPath();
-      ctx.ellipse(d.x, d.y, d.size, d.size * 0.45, 0, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.fillRect(d.x - d.size * 0.6, d.y - 1.5, d.size * 1.2, 3);
       ctx.globalAlpha = ratio;
-      ctx.translate(d.x, d.y - d.z);
-      ctx.rotate(d.rot);
       ctx.fillStyle = d.color;
-      ctx.fillRect(-d.size / 2, -d.size / 2, d.size, d.size * 0.75);
-      ctx.restore();
-    });
+      ctx.fillRect(d.x - d.size / 2, d.y - d.z - d.size / 2, d.size, d.size * 0.8);
+    }
+    ctx.restore();
   }
 
-  // Loot Pickups (Coin, Rare Tape, Amber Vial)
+  // Loot Pickups (viewport-culled)
   if (typeof Entities !== 'undefined' && Entities.lootPickups) {
-    Entities.lootPickups.forEach(p => {
-      if ((p.dim || 'wasteland') !== dim) return;
-      const floatY = p.y + Math.sin(Date.now() / 180 + p.floatOffset) * 3;
-      ctx.save();
+    for (let i = 0; i < Entities.lootPickups.length; i++) {
+      const p = Entities.lootPickups[i];
+      if ((p.dim || 'wasteland') !== dim || !isRectInView(p.x - 16, p.y - 16, 32, 32, 30)) continue;
+      const floatY = p.y + Math.sin(_frameNow / 180 + p.floatOffset) * 3;
       if (p.type === 'amber_vial') {
         ctx.fillStyle = '#f59e0b';
         ctx.fillRect(p.x - 4, floatY - 6, 8, 12);
@@ -2639,57 +2597,64 @@ function drawPortalsAndEntities(dim) {
         ctx.arc(p.x, floatY, p.radius, 0, Math.PI * 2);
         ctx.fill();
       }
-      ctx.restore();
-    });
+    }
   }
 
-  // Muzzle Flashes
-  if (typeof Combat !== 'undefined' && Combat.muzzleFlashes) {
+  // Muzzle Flashes (layered halo, zero shadowBlur)
+  if (typeof Combat !== 'undefined' && Combat.muzzleFlashes && Combat.muzzleFlashes.length > 0) {
     Combat.muzzleFlashes.forEach(mf => {
+      if (!isRectInView(mf.x - 40, mf.y - 40, 80, 80, 20)) return;
       ctx.save();
       ctx.translate(mf.x, mf.y);
       ctx.rotate(mf.angle);
-      ctx.globalAlpha = mf.life / mf.maxLife;
-      ctx.shadowColor = mf.color;
-      ctx.shadowBlur = 14;
+      const a = mf.life / mf.maxLife;
+      ctx.globalAlpha = a * 0.45;
+      ctx.fillStyle = mf.color;
+      ctx.beginPath();
+      ctx.moveTo(mf.radius * 1.75, 0);
+      ctx.lineTo(-5, -mf.radius * 0.8);
+      ctx.lineTo(0, 0);
+      ctx.lineTo(-5, mf.radius * 0.8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.globalAlpha = a;
       ctx.fillStyle = '#ffffff';
       ctx.beginPath();
-      ctx.moveTo(mf.radius * 1.4, 0);
-      ctx.lineTo(-4, -mf.radius * 0.55);
+      ctx.moveTo(mf.radius * 1.3, 0);
+      ctx.lineTo(-4, -mf.radius * 0.5);
       ctx.lineTo(0, 0);
-      ctx.lineTo(-4, mf.radius * 0.55);
+      ctx.lineTo(-4, mf.radius * 0.5);
       ctx.closePath();
       ctx.fill();
       ctx.restore();
     });
   }
 
-  // Combat 2.0 Projectiles (Comet Ribbons & Orbiting Homing Sun)
-  if (typeof Combat !== 'undefined' && Combat.projectiles) {
+  // Combat 2.0 Projectiles (layered halo, zero shadowBlur, culled)
+  if (typeof Combat !== 'undefined' && Combat.projectiles && Combat.projectiles.length > 0) {
     Combat.projectiles.forEach(p => {
+      if (!isRectInView(p.x - 50, p.y - 50, 100, 100, 30)) return;
       ctx.save();
       const mainCol = p.color || '#00f0ff';
       const trailCol = p.trailColor || '#ec4899';
-      ctx.shadowColor = mainCol;
-      ctx.shadowBlur = p.isCharged ? 18 : 10;
 
       if (p.history && p.history.length > 1) {
+        ctx.lineCap = 'round';
         for (let h = 0; h < p.history.length - 1; h++) {
           const frac = (h + 1) / p.history.length;
           ctx.strokeStyle = h % 2 === 0 ? mainCol : trailCol;
-          ctx.globalAlpha = frac * 0.75;
+          ctx.globalAlpha = frac * 0.72;
           ctx.lineWidth = Math.max(1.5, p.radius * 1.4 * frac);
-          ctx.lineCap = 'round';
           ctx.beginPath();
           ctx.moveTo(p.history[h].x, p.history[h].y);
           ctx.lineTo(p.history[h + 1].x, p.history[h + 1].y);
           ctx.stroke();
         }
       }
-      ctx.globalAlpha = 1.0;
 
       if (p.isCharged) {
-        const rot = Date.now() * 0.014;
+        const rot = _frameNow * 0.014;
+        ctx.globalAlpha = 0.9;
         ctx.strokeStyle = trailCol;
         ctx.lineWidth = 2;
         ctx.save();
@@ -2702,7 +2667,10 @@ function drawPortalsAndEntities(dim) {
         ctx.restore();
       }
 
+      ctx.globalAlpha = 0.35;
       ctx.fillStyle = mainCol;
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.radius * 1.85, 0, Math.PI * 2); ctx.fill();
+      ctx.globalAlpha = 1.0;
       ctx.beginPath(); ctx.arc(p.x, p.y, p.radius * 1.15, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = '#ffffff';
       ctx.beginPath(); ctx.arc(p.x, p.y, p.radius * 0.6, 0, Math.PI * 2); ctx.fill();
@@ -2710,36 +2678,38 @@ function drawPortalsAndEntities(dim) {
     });
   }
 
-  // Enemy Projectiles
-  if (typeof Combat !== 'undefined' && Combat.enemyProjectiles) {
-    Combat.enemyProjectiles.forEach(ep => {
-      ctx.save();
+  // Enemy Projectiles (layered halo, zero shadowBlur, culled)
+  if (typeof Combat !== 'undefined' && Combat.enemyProjectiles && Combat.enemyProjectiles.length > 0) {
+    ctx.save();
+    for (let i = 0; i < Combat.enemyProjectiles.length; i++) {
+      const ep = Combat.enemyProjectiles[i];
+      if (!isRectInView(ep.x - 30, ep.y - 30, 60, 60, 20)) continue;
       const epCol = ep.color || '#ff003c';
-      ctx.shadowColor = epCol;
-      ctx.shadowBlur = 10;
       ctx.strokeStyle = epCol;
       ctx.lineWidth = 3;
+      ctx.globalAlpha = 0.85;
       ctx.beginPath();
       ctx.moveTo(ep.x, ep.y);
       ctx.lineTo(ep.x - ep.vx * 1.8, ep.y - ep.vy * 1.8);
       ctx.stroke();
+      ctx.globalAlpha = 0.35;
       ctx.fillStyle = epCol;
+      ctx.beginPath(); ctx.arc(ep.x, ep.y, ep.radius * 1.7, 0, Math.PI * 2); ctx.fill();
+      ctx.globalAlpha = 1.0;
       ctx.beginPath(); ctx.arc(ep.x, ep.y, ep.radius, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = '#ffffff';
       ctx.beginPath(); ctx.arc(ep.x, ep.y, ep.radius * 0.45, 0, Math.PI * 2); ctx.fill();
-      ctx.restore();
-    });
+    }
+    ctx.restore();
   }
 
-  // Combat 2.0 Stylized Melee Slashes
-  if (typeof Combat !== 'undefined' && Combat.meleeSlashes) {
+  // Combat 2.0 Stylized Melee Slashes (zero shadowBlur)
+  if (typeof Combat !== 'undefined' && Combat.meleeSlashes && Combat.meleeSlashes.length > 0) {
     Combat.meleeSlashes.forEach(s => {
       const progress = 1 - (s.life / (s.maxLife || 12));
       const alpha = Math.min(1, (s.life / (s.maxLife || 12)) * 1.25);
       ctx.save();
       ctx.globalAlpha = alpha;
-      ctx.shadowColor = s.color;
-      ctx.shadowBlur = 16;
 
       let baseAngle = Math.PI * 0.5;
       if (s.dir === 'up') baseAngle = -Math.PI * 0.5;
@@ -2786,7 +2756,7 @@ function drawPortalsAndEntities(dim) {
         ctx.globalAlpha = alpha * 0.45;
         drawTaperedCrescent(ctx, s.originX, s.originY, s.radius * 0.78, baseAngle - 1.4, baseAngle + 1.1, 10, s.secondaryColor || '#00f0ff', s.color);
       } else if (s.type === 'spinning_vortex') {
-        const spinRot = Date.now() * 0.024;
+        const spinRot = _frameNow * 0.024;
         for (let b = 0; b < 3; b++) {
           const aStart = spinRot + (b * Math.PI * 2) / 3;
           drawTaperedCrescent(ctx, s.x, s.y, s.radius, aStart, aStart + 1.35, 15, s.color, '#ffffff');
@@ -2807,7 +2777,7 @@ function drawPortalsAndEntities(dim) {
           ctx.stroke();
         }
       } else if (s.type === 'devastating_breaker') {
-        const rot = Date.now() * 0.02;
+        const rot = _frameNow * 0.02;
         for (let b = 0; b < 4; b++) {
           const a0 = rot + (b * Math.PI) / 2;
           drawTaperedCrescent(ctx, s.x, s.y, s.radius * (0.7 + progress * 0.45), a0, a0 + 1.15, 18, s.color, '#ffffff');
@@ -2817,23 +2787,22 @@ function drawPortalsAndEntities(dim) {
     });
   }
 
-  // Explosions & 808 Sub-Bass Waveform Shockwaves
-  if (typeof Combat !== 'undefined' && Combat.explosions) {
+  // Explosions & 808 Sub-Bass Waveform Shockwaves (layered halo, zero shadowBlur)
+  if (typeof Combat !== 'undefined' && Combat.explosions && Combat.explosions.length > 0) {
     Combat.explosions.forEach(exp => {
+      if (!isRectInView(exp.x - exp.radius - 20, exp.y - exp.radius - 20, (exp.radius + 20) * 2, (exp.radius + 20) * 2, 20)) return;
       const lifeRatio = exp.life / (exp.maxLife || 28);
       ctx.save();
       ctx.globalAlpha = Math.min(1, lifeRatio * 1.2);
-      ctx.shadowColor = exp.color;
-      ctx.shadowBlur = 16;
 
       if (exp.isSubWaveform) {
         ctx.strokeStyle = exp.color;
         ctx.lineWidth = 4.5 * lifeRatio;
         ctx.beginPath();
-        const segments = 48;
+        const segments = 32;
         for (let i = 0; i <= segments; i++) {
           const theta = (i / segments) * Math.PI * 2;
-          const wave = Math.sin(theta * 12 + Date.now() * 0.04) * (9 * lifeRatio);
+          const wave = Math.sin(theta * 12 + _frameNow * 0.04) * (9 * lifeRatio);
           const r = exp.radius + wave;
           const wx = exp.x + Math.cos(theta) * r;
           const wy = exp.y + Math.sin(theta) * r;
@@ -2848,44 +2817,54 @@ function drawPortalsAndEntities(dim) {
         ctx.beginPath(); ctx.arc(exp.x, exp.y, exp.radius * 0.82, 0, Math.PI * 2); ctx.stroke();
       } else {
         ctx.strokeStyle = exp.color;
-        ctx.lineWidth = 5 * lifeRatio;
+        ctx.globalAlpha = Math.min(1, lifeRatio * 0.45);
+        ctx.lineWidth = 10 * lifeRatio;
+        ctx.beginPath(); ctx.arc(exp.x, exp.y, exp.radius, 0, Math.PI * 2); ctx.stroke();
+        ctx.globalAlpha = Math.min(1, lifeRatio * 1.15);
+        ctx.lineWidth = 4.5 * lifeRatio;
         ctx.beginPath(); ctx.arc(exp.x, exp.y, exp.radius, 0, Math.PI * 2); ctx.stroke();
       }
       ctx.restore();
     });
   }
 
-  // Directional Hit-Sparks & Particle Streaks
-  if (typeof Combat !== 'undefined' && Combat.particles) {
-    Combat.particles.forEach(pt => {
-      ctx.save();
+  // Directional Hit-Sparks & Particle Streaks (batched single save/restore, zero shadowBlur)
+  if (typeof Combat !== 'undefined' && Combat.particles && Combat.particles.length > 0) {
+    ctx.save();
+    ctx.lineCap = 'round';
+    for (let i = 0; i < Combat.particles.length; i++) {
+      const pt = Combat.particles[i];
+      if (!isRectInView(pt.x - 16, pt.y - 16, 32, 32, 20)) continue;
       ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
       ctx.strokeStyle = pt.color;
-      ctx.shadowColor = pt.color;
-      ctx.shadowBlur = 8;
       ctx.lineWidth = pt.size;
-      ctx.lineCap = 'round';
       ctx.beginPath();
       ctx.moveTo(pt.x, pt.y);
       ctx.lineTo(pt.x - pt.vx * 1.8, pt.y - pt.vy * 1.8);
       ctx.stroke();
-      ctx.restore();
-    });
+    }
+    ctx.restore();
   }
 
-  // Anime X-Cross Impact Flashes
-  if (typeof Combat !== 'undefined' && Combat.impactFlashes) {
+  // Anime X-Cross Impact Flashes (zero shadowBlur)
+  if (typeof Combat !== 'undefined' && Combat.impactFlashes && Combat.impactFlashes.length > 0) {
     Combat.impactFlashes.forEach(fl => {
+      if (!isRectInView(fl.x - 36, fl.y - 36, 72, 72, 20)) return;
       const ratio = fl.life / fl.maxLife;
       ctx.save();
       ctx.translate(fl.x, fl.y);
       ctx.rotate(fl.angle);
-      ctx.globalAlpha = ratio;
-      ctx.shadowColor = fl.color;
-      ctx.shadowBlur = 12;
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 2.5 * ratio;
       const r = fl.radius * (1.2 - ratio * 0.3);
+      ctx.globalAlpha = ratio * 0.55;
+      ctx.strokeStyle = fl.color;
+      ctx.lineWidth = 5 * ratio;
+      ctx.beginPath();
+      ctx.moveTo(-r, 0); ctx.lineTo(r, 0);
+      ctx.moveTo(0, -r); ctx.lineTo(0, r);
+      ctx.stroke();
+      ctx.globalAlpha = ratio;
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2.2 * ratio;
       ctx.beginPath();
       ctx.moveTo(-r, 0); ctx.lineTo(r, 0);
       ctx.moveTo(0, -r); ctx.lineTo(0, r);
@@ -2894,14 +2873,15 @@ function drawPortalsAndEntities(dim) {
     });
   }
 
-  // Phase Dash Ghost Silhouettes
-  if (typeof Combat !== 'undefined' && Combat.dashGhosts) {
-    Combat.dashGhosts.forEach(dg => {
-      ctx.save();
-      ctx.globalAlpha = (dg.life / dg.maxLife) * 0.52;
-      drawPixelCharacter(dg.x, dg.y, dg.coat, dg.visor, dg.pants, dg.dir || 'down', false, 0, 1.0, false);
-      ctx.restore();
-    });
+  // Phase Dash Ghost Silhouettes (ultra-fast silhouette helper)
+  if (typeof Combat !== 'undefined' && Combat.dashGhosts && Combat.dashGhosts.length > 0) {
+    ctx.save();
+    for (let i = 0; i < Combat.dashGhosts.length; i++) {
+      const dg = Combat.dashGhosts[i];
+      ctx.globalAlpha = (dg.life / dg.maxLife) * 0.48;
+      drawCharacterSilhouette(dg.x, dg.y, dg.coat, dg.visor, dg.pants, dg.dir || 'down');
+    }
+    ctx.restore();
   }
 
   if (typeof Combat !== 'undefined' && Combat.renderDamageNumbers) {
@@ -2920,21 +2900,21 @@ function drawPortalsAndEntities(dim) {
     // Emit Rarity-Scaled Skin Trail Particles & After-Image Silhouettes
     updateAndDrawPlayerSkinTrail(p, currentSkin, rarity, hasGrossBeat);
 
-    // Orbiting 808 Master Bus Halo Relic Orb
+    // Orbiting 808 Master Bus Halo Relic Orb (layered halo, zero shadowBlur)
     if (hasHaloRelic) {
-      const orbAngle = Date.now() * 0.0045;
+      const orbAngle = _frameNow * 0.0045;
       const orbX = p.x + p.width / 2 + Math.cos(orbAngle) * 58;
       const orbY = p.y + p.height / 2 + Math.sin(orbAngle) * 58;
       ctx.save();
-      ctx.shadowColor = '#facc15';
-      ctx.shadowBlur = 14;
+      ctx.strokeStyle = 'rgba(250, 204, 21, 0.35)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(p.x + p.width / 2, p.y + p.height / 2, 58, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = 'rgba(250, 204, 21, 0.35)';
+      ctx.beginPath(); ctx.arc(orbX, orbY, 12, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = '#facc15';
       ctx.beginPath(); ctx.arc(orbX, orbY, 7.5, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = '#ffffff';
       ctx.beginPath(); ctx.arc(orbX, orbY, 3.5, 0, Math.PI * 2); ctx.fill();
-      ctx.strokeStyle = 'rgba(250, 204, 21, 0.35)';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath(); ctx.arc(p.x + p.width / 2, p.y + p.height / 2, 58, 0, Math.PI * 2); ctx.stroke();
       ctx.restore();
     }
 
@@ -2945,7 +2925,7 @@ function drawPortalsAndEntities(dim) {
       renderPlayerCallsign(ctx, p.x, p.y, handleStr, lvl);
     }
 
-    // Quest GPS Waypoint Compass Arrow around Player
+    // Quest GPS Waypoint Compass Arrow around Player (zero shadowBlur)
     if (window.QuestSystem && typeof QuestSystem.getTrackedTarget === 'function') {
       const tgt = QuestSystem.getTrackedTarget();
       if (tgt && !tgt.crossDim && tgt.x !== null && tgt.y !== null) {
@@ -2961,15 +2941,14 @@ function drawPortalsAndEntities(dim) {
           ctx.translate(ax, ay);
           ctx.rotate(ang);
           ctx.fillStyle = gpsCol;
-          ctx.shadowColor = gpsCol;
-          ctx.shadowBlur = 10;
+          ctx.globalAlpha = 0.35;
           ctx.beginPath();
-          ctx.moveTo(9, 0);
-          ctx.lineTo(-6, -5.5);
-          ctx.lineTo(-3, 0);
-          ctx.lineTo(-6, 5.5);
-          ctx.closePath();
-          ctx.fill();
+          ctx.moveTo(12, 0); ctx.lineTo(-8, -7.5); ctx.lineTo(-3, 0); ctx.lineTo(-8, 7.5);
+          ctx.closePath(); ctx.fill();
+          ctx.globalAlpha = 1.0;
+          ctx.beginPath();
+          ctx.moveTo(9, 0); ctx.lineTo(-6, -5.5); ctx.lineTo(-3, 0); ctx.lineTo(-6, 5.5);
+          ctx.closePath(); ctx.fill();
           ctx.restore();
         }
       }
@@ -2986,6 +2965,21 @@ function getSkinAnimationTheme(skin) {
   return 'standard';
 }
 
+// Ultra-fast 4-rect ghost silhouette (used for dash ghosts & rarity echo trails)
+function drawCharacterSilhouette(px, py, coatColor, visorColor, pantsColor, direction) {
+  ctx.fillStyle = pantsColor || '#0f172a';
+  ctx.fillRect(px + 5, py + 26, 6, 11);
+  ctx.fillRect(px + 15, py + 26, 6, 11);
+  ctx.fillStyle = coatColor || '#00f0ff';
+  ctx.fillRect(px + 3, py + 12, 20, 18);
+  ctx.fillRect(px + 5, py, 16, 14);
+  ctx.fillStyle = visorColor || '#ffffff';
+  if (direction === 'left') ctx.fillRect(px + 5, py + 6, 6, 3);
+  else if (direction === 'right') ctx.fillRect(px + 15, py + 6, 6, 3);
+  else if (direction === 'up') ctx.fillRect(px + 10, py + 3, 6, 2);
+  else ctx.fillRect(px + 8, py + 6, 10, 3);
+}
+
 function updateAndDrawPlayerSkinTrail(p, skin, rarity, hasGrossBeat) {
   const pxMid = p.x + (p.width || 26) / 2;
   const pyBase = p.y + (p.height || 38) - 4;
@@ -2993,11 +2987,11 @@ function updateAndDrawPlayerSkinTrail(p, skin, rarity, hasGrossBeat) {
   const secondaryCol = skin.trim || '#ec4899';
   const theme = getSkinAnimationTheme(skin);
 
-  // 1. After-image echoes scale with rarity (Epic on sprint/random, Legendary frequent, Mythic continuous prismatic) + Gross Beat
-  const echoChance = hasGrossBeat ? 1 : (rarity === 'mythic' ? 0.65 : (rarity === 'legendary' ? 0.42 : (rarity === 'epic' && window.Input && Input.keys && Input.keys.shift ? 0.35 : 0)));
+  // 1. After-image echoes using fast silhouette helper (capped lean: 3 mythic / 2 legendary / 2 epic)
+  const echoChance = hasGrossBeat ? 0.55 : (rarity === 'mythic' ? 0.42 : (rarity === 'legendary' ? 0.28 : (rarity === 'epic' && window.Input && Input.keys && Input.keys.shift ? 0.25 : 0)));
   if (p.isMoving && Math.random() < echoChance) {
-    const echoLife = rarity === 'mythic' ? 14 : (rarity === 'legendary' ? 11 : 8);
-    const maxEchoes = rarity === 'mythic' ? 7 : (rarity === 'legendary' ? 5 : 4);
+    const echoLife = rarity === 'mythic' ? 12 : 9;
+    const maxEchoes = rarity === 'mythic' ? 3 : 2;
     playerEchoTrail.push({
       x: p.x, y: p.y, dir: p.direction, life: echoLife, maxLife: echoLife,
       coat: hasGrossBeat ? '#00f0ff' : secondaryCol,
@@ -3008,67 +3002,66 @@ function updateAndDrawPlayerSkinTrail(p, skin, rarity, hasGrossBeat) {
     while (playerEchoTrail.length > maxEchoes) playerEchoTrail.shift();
   }
 
-  for (let i = playerEchoTrail.length - 1; i >= 0; i--) {
-    const echo = playerEchoTrail[i];
-    echo.life--;
-    if (echo.life <= 0) {
-      playerEchoTrail.splice(i, 1);
-    } else {
-      ctx.save();
-      const frac = echo.life / (echo.maxLife || 10);
-      ctx.globalAlpha = frac * (echo.isPrismatic ? 0.45 : 0.34);
-      const hueShiftCol = echo.isPrismatic ? ['#ec4899', '#00f0ff', '#facc15', '#a855f7'][i % 4] : echo.coat;
-      drawPixelCharacter(echo.x, echo.y, hueShiftCol, echo.visor, echo.pants, echo.dir || 'down', false, 0, 1.0, false, null);
-      ctx.restore();
+  if (playerEchoTrail.length > 0) {
+    ctx.save();
+    for (let i = playerEchoTrail.length - 1; i >= 0; i--) {
+      const echo = playerEchoTrail[i];
+      echo.life--;
+      if (echo.life <= 0) {
+        playerEchoTrail.splice(i, 1);
+      } else {
+        const frac = echo.life / (echo.maxLife || 10);
+        ctx.globalAlpha = frac * (echo.isPrismatic ? 0.42 : 0.30);
+        const hueShiftCol = echo.isPrismatic ? ['#ec4899', '#00f0ff', '#facc15', '#a855f7'][i & 3] : echo.coat;
+        drawCharacterSilhouette(echo.x, echo.y, hueShiftCol, echo.visor, echo.pants, echo.dir || 'down');
+      }
     }
+    ctx.restore();
   }
 
-  // 2. Rarity-Scaled Particle Trails (Uncommon -> Mythic)
-  const rateByRarity = { common: 0, uncommon: 0.25, rare: 0.48, epic: 0.72, legendary: 1.0, mythic: 1.0 };
+  // 2. Lean Rarity-Scaled Particle Trails (capped at 24, batched single save/restore, zero shadowBlur)
+  const rateByRarity = { common: 0, uncommon: 0.18, rare: 0.32, epic: 0.45, legendary: 0.65, mythic: 0.78 };
   const spawnProb = rateByRarity[rarity] || 0;
-  const shouldEmit = p.isMoving ? Math.random() < spawnProb : ((rarity === 'mythic' || rarity === 'legendary') && Math.random() < (rarity === 'mythic' ? 0.45 : 0.22));
+  const shouldEmit = p.isMoving ? Math.random() < spawnProb : ((rarity === 'mythic' || rarity === 'legendary') && Math.random() < (rarity === 'mythic' ? 0.25 : 0.12));
 
   if (shouldEmit) {
-    const count = rarity === 'mythic' ? (p.isMoving ? 3 : 2) : (rarity === 'legendary' && p.isMoving ? 2 : 1);
-    for (let k = 0; k < count; k++) {
-      const colPool = rarity === 'mythic'
-        ? [primaryCol, secondaryCol, '#facc15', '#ec4899', '#00f0ff']
-        : (rarity === 'legendary' ? [primaryCol, secondaryCol, '#ffffff'] : [primaryCol, secondaryCol]);
-      const pCol = colPool[Math.floor(Math.random() * colPool.length)];
-      playerSkinParticles.push({
-        x: pxMid + (Math.random() - 0.5) * 18,
-        y: (theme === 'celestial' || rarity === 'mythic') ? p.y + 18 + (Math.random() - 0.5) * 18 : pyBase + (Math.random() - 0.5) * 6,
-        vx: (Math.random() - 0.5) * 1.4,
-        vy: theme === 'ember' || theme === 'music' ? -0.9 - Math.random() * 1.1 : (Math.random() - 0.5) * 0.9,
-        size: rarity === 'mythic' ? 3.5 : (rarity === 'legendary' ? 2.8 : 2.1),
-        color: pCol,
-        glyph: theme === 'music' && Math.random() < 0.35 ? '♪' : (rarity === 'mythic' && Math.random() < 0.3 ? '✦' : null),
-        life: rarity === 'mythic' ? 28 : (rarity === 'legendary' ? 22 : 15),
-        maxLife: rarity === 'mythic' ? 28 : (rarity === 'legendary' ? 22 : 15)
-      });
-    }
-    while (playerSkinParticles.length > 75) playerSkinParticles.shift();
+    const colPool = rarity === 'mythic'
+      ? [primaryCol, secondaryCol, '#facc15', '#ec4899', '#00f0ff']
+      : (rarity === 'legendary' ? [primaryCol, secondaryCol, '#ffffff'] : [primaryCol, secondaryCol]);
+    const pCol = colPool[Math.floor(Math.random() * colPool.length)];
+    playerSkinParticles.push({
+      x: pxMid + (Math.random() - 0.5) * 18,
+      y: (theme === 'celestial' || rarity === 'mythic') ? p.y + 18 + (Math.random() - 0.5) * 18 : pyBase + (Math.random() - 0.5) * 6,
+      vx: (Math.random() - 0.5) * 1.4,
+      vy: theme === 'ember' || theme === 'music' ? -0.9 - Math.random() * 1.1 : (Math.random() - 0.5) * 0.9,
+      size: rarity === 'mythic' ? 3.5 : (rarity === 'legendary' ? 2.8 : 2.1),
+      color: pCol,
+      glyph: theme === 'music' && Math.random() < 0.3 ? '♪' : (rarity === 'mythic' && Math.random() < 0.25 ? '✦' : null),
+      life: rarity === 'mythic' ? 24 : 18,
+      maxLife: rarity === 'mythic' ? 24 : 18
+    });
+    while (playerSkinParticles.length > 24) playerSkinParticles.shift();
   }
 
-  for (let i = playerSkinParticles.length - 1; i >= 0; i--) {
-    const pt = playerSkinParticles[i];
-    pt.x += pt.vx;
-    pt.y += pt.vy;
-    pt.life--;
-    if (pt.life <= 0) {
-      playerSkinParticles.splice(i, 1);
-      continue;
-    }
+  if (playerSkinParticles.length > 0) {
     ctx.save();
-    ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
-    ctx.fillStyle = pt.color;
-    ctx.shadowColor = pt.color;
-    ctx.shadowBlur = 6;
-    if (pt.glyph) {
-      ctx.font = `bold ${Math.round(pt.size * 3.5)}px "Share Tech Mono"`;
-      ctx.fillText(pt.glyph, pt.x, pt.y);
-    } else {
-      ctx.fillRect(pt.x - pt.size / 2, pt.y - pt.size / 2, pt.size, pt.size);
+    for (let i = playerSkinParticles.length - 1; i >= 0; i--) {
+      const pt = playerSkinParticles[i];
+      pt.x += pt.vx;
+      pt.y += pt.vy;
+      pt.life--;
+      if (pt.life <= 0) {
+        playerSkinParticles.splice(i, 1);
+        continue;
+      }
+      ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
+      ctx.fillStyle = pt.color;
+      if (pt.glyph) {
+        ctx.font = `bold ${Math.round(pt.size * 3.5)}px "Share Tech Mono"`;
+        ctx.fillText(pt.glyph, pt.x, pt.y);
+      } else {
+        ctx.fillRect(pt.x - pt.size / 2, pt.y - pt.size / 2, pt.size, pt.size);
+      }
     }
     ctx.restore();
   }
@@ -3115,7 +3108,7 @@ function drawCombatStyleHud() {
   const beatActive = (now - (Combat.lastBeatSyncTime || 0)) < 450;
 
   const isMobile = canvas.width < 640;
-  const headerBottom = (document.querySelector('header')?.offsetHeight || 50) + 6;
+  const headerBottom = cachedHeaderHeight + 6;
   const wx = 8;
   const wy = headerBottom;
   const boxW = isMobile ? 136 : 156;
@@ -3285,22 +3278,19 @@ function drawPixelCharacter(px, py, coatColor, visorColor, pantsColor, direction
     }
   }
 
-  // Dual-Layer Ground Contact Shadow (soft outer penumbra + crisp inner core)
-  ctx.fillStyle = 'rgba(0,0,0,0.22)';
-  ctx.beginPath(); ctx.ellipse(13, 37.5, 15.5, 5.6, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = 'rgba(0,0,0,0.48)';
-  ctx.beginPath(); ctx.ellipse(13, 37, 10.5, 3.6, 0, 0, Math.PI * 2); ctx.fill();
+  // Single Ground Contact Shadow
+  ctx.fillStyle = 'rgba(0,0,0,0.44)';
+  ctx.beginPath(); ctx.ellipse(13, 37, 12.5, 4.2, 0, 0, Math.PI * 2); ctx.fill();
 
-  // Mythic / Legendary Base Ring Aura under feet
+  // Mythic / Legendary Base Ring Aura under feet (no nested save/restore)
   if (isPlayer && (rarity === 'mythic' || rarity === 'legendary')) {
-    ctx.save();
     ctx.strokeStyle = rarity === 'mythic' ? '#facc15' : visorColor;
     ctx.globalAlpha = rarity === 'mythic' ? 0.65 : 0.40;
     ctx.lineWidth = rarity === 'mythic' ? 2 : 1.3;
     ctx.beginPath();
     ctx.ellipse(13, 37, 17 + Math.sin(nowMs * 0.008) * 2, 6, 0, 0, Math.PI * 2);
     ctx.stroke();
-    ctx.restore();
+    ctx.globalAlpha = 1.0;
   }
 
   if (leanTilt !== 0) {
@@ -3433,26 +3423,22 @@ function drawPixelCharacter(px, py, coatColor, visorColor, pantsColor, direction
   ctx.fillStyle = coatHi;
   ctx.fillRect(5, 10.5 + walkBob, 16, 1.2);
 
-  // Directional neon rim-light along lit shoulder edge (makes dark skins pop on dark floors)
-  ctx.save();
+  // Directional neon rim-light along lit shoulder edge (zero nested save/restore)
   ctx.globalAlpha = 0.50;
   ctx.fillStyle = visorColor;
   ctx.fillRect(3, 12 + walkBob, 1.5, 11);
   ctx.fillRect(3, 12 + walkBob, 7, 1.2);
-  ctx.restore();
+  ctx.globalAlpha = 1.0;
 
-  // Contoured Helmet Dome with Specular Highlight Arc & Rim-Light
+  // Helmet Dome with crisp specular glint & neon rim accent (replaces 2 extra arc strokes)
   ctx.fillStyle = '#090b10';
   ctx.beginPath(); ctx.arc(13, 7 + walkBob, 9, 0, Math.PI * 2); ctx.fill();
-  ctx.strokeStyle = '#263248';
-  ctx.lineWidth = 1.6;
-  ctx.beginPath(); ctx.arc(13, 7 + walkBob, 7.6, Math.PI * 1.05, Math.PI * 1.68); ctx.stroke();
-  ctx.save();
-  ctx.globalAlpha = 0.50;
-  ctx.strokeStyle = visorColor;
-  ctx.lineWidth = 1.2;
-  ctx.beginPath(); ctx.arc(13, 7 + walkBob, 8.8, Math.PI * 1.15, Math.PI * 1.82); ctx.stroke();
-  ctx.restore();
+  ctx.fillStyle = '#263248';
+  ctx.fillRect(7, 1 + walkBob, 6, 2);
+  ctx.globalAlpha = 0.55;
+  ctx.fillStyle = visorColor;
+  ctx.fillRect(6, 0 + walkBob, 5, 1.5);
+  ctx.globalAlpha = 1.0;
 
   // Mythic Golden Halo Crown Crest
   if (isPlayer && rarity === 'mythic') {
@@ -3481,7 +3467,7 @@ function drawPixelCharacter(px, py, coatColor, visorColor, pantsColor, direction
     ctx.fillRect(10, 3 + walkBob, 6, 2);
   }
 
-  // Visible Cyber-Katana with 3-Slice Afterimage Smear Trail During Active Swings
+  // Visible Cyber-Katana with 2-Slice Afterimage Smear Trail (zero shadowBlur)
   if (isSwinging) {
     ctx.save();
     ctx.translate(13, 18 + walkBob);
@@ -3491,25 +3477,23 @@ function drawPixelCharacter(px, py, coatColor, visorColor, pantsColor, direction
     else if (direction === 'up') dirBase = -Math.PI * 0.5;
     else if (direction === 'left') dirBase = Math.PI;
     const bladeCol = Combat.lastWeaponColor || visorColor;
-    const smearAlphas = [0.18, 0.32, 0.50];
-    for (let s = 0; s < 3; s++) {
-      ctx.save();
-      ctx.rotate(dirBase - 0.4 + swingAngle - (3 - s) * 0.22);
-      ctx.globalAlpha = smearAlphas[s];
-      ctx.strokeStyle = bladeCol;
-      ctx.lineWidth = 2 + s * 0.6;
-      ctx.beginPath(); ctx.moveTo(8, 0); ctx.lineTo(27, 0); ctx.stroke();
-      ctx.restore();
-    }
-    ctx.rotate(dirBase - 0.4 + swingAngle);
-    ctx.shadowColor = bladeCol;
-    ctx.shadowBlur = 10;
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.moveTo(6, 0); ctx.lineTo(26, 0); ctx.stroke();
+    ctx.rotate(dirBase - 0.4 + swingAngle - 0.44);
+    ctx.globalAlpha = 0.22;
     ctx.strokeStyle = bladeCol;
-    ctx.lineWidth = 1.5;
-    ctx.beginPath(); ctx.moveTo(6, -1.5); ctx.lineTo(28, 0); ctx.stroke();
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(8, 0); ctx.lineTo(27, 0); ctx.stroke();
+    ctx.rotate(0.22);
+    ctx.globalAlpha = 0.42;
+    ctx.lineWidth = 2.6;
+    ctx.beginPath(); ctx.moveTo(8, 0); ctx.lineTo(27, 0); ctx.stroke();
+    ctx.rotate(0.22);
+    ctx.globalAlpha = 1.0;
+    ctx.strokeStyle = bladeCol;
+    ctx.lineWidth = 4.2;
+    ctx.beginPath(); ctx.moveTo(6, 0); ctx.lineTo(28, 0); ctx.stroke();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath(); ctx.moveTo(6, 0); ctx.lineTo(26, 0); ctx.stroke();
     ctx.restore();
   }
 
@@ -3517,7 +3501,8 @@ function drawPixelCharacter(px, py, coatColor, visorColor, pantsColor, direction
 }
 
 function drawPortal(px, py, color1, color2, label) {
-  const time = Date.now() / 250;
+  if (!isRectInView(px - 40, py - 20, 160, 140, 30)) return;
+  const time = _frameNow / 250;
   const cx = px + 40;
   const cy = py + 40;
   ctx.save();
@@ -3631,6 +3616,8 @@ function gameLoop() {
 
 window.onload = function() {
   resizeCanvas();
+  const hdr = document.querySelector && document.querySelector('header');
+  cachedHeaderHeight = (hdr && hdr.offsetHeight) ? hdr.offsetHeight : 50;
   if (window.State && typeof State.init === 'function') State.init();
   if (window.Input && typeof Input.init === 'function') Input.init();
   if (window.Entities && typeof Entities.init === 'function') Entities.init();

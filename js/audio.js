@@ -146,18 +146,40 @@ const AudioEngine = {
     }
   },
 
-  // Real-Time Web Audio AnalyserNode Telemetry for Reactive World Assets & Beat-Sync Combat
+  // Real-Time Web Audio AnalyserNode Telemetry for Reactive World Assets & Beat-Sync Combat (zero-allocation cached)
+  _telemetryBins: new Array(16).fill(0),
+  _telemetryCache: {
+    active: false,
+    subEnergy: 0,
+    midHighEnergy: 0,
+    bins: null,
+    isVip: false,
+    onBeat: false
+  },
+  _telemetryLastTs: 0,
+
   getAudioTelemetry() {
-    const defaultBins = new Array(16).fill(0);
+    const cache = this._telemetryCache;
+    const bins = this._telemetryBins;
+    if (cache.bins !== bins) cache.bins = bins;
+
+    const now = Date.now();
+    if (now - this._telemetryLastTs < 12 && cache.active === (this.isBgmPlaying && !!this.analyser && !!this.freqData) && cache.isVip === (this.bgmVersion === 'vip_techno')) {
+      return cache;
+    }
+    this._telemetryLastTs = now;
+
+    const isVip = this.bgmVersion === 'vip_techno';
     if (!this.isBgmPlaying || !this.analyser || !this.freqData) {
-      return {
-        active: false,
-        subEnergy: 0,
-        midHighEnergy: 0,
-        bins: defaultBins,
-        isVip: this.bgmVersion === 'vip_techno',
-        onBeat: false
-      };
+      if (cache.active) {
+        for (let b = 0; b < 16; b++) bins[b] = 0;
+      }
+      cache.active = false;
+      cache.subEnergy = 0;
+      cache.midHighEnergy = 0;
+      cache.isVip = isVip;
+      cache.onBeat = false;
+      return cache;
     }
 
     this.analyser.getByteFrequencyData(this.freqData);
@@ -167,22 +189,16 @@ const AudioEngine = {
     for (let i = 3; i <= 10; i++) midSum += (this.freqData[i] || 0);
     const midHighRaw = midSum / (8 * 255);
 
-    const bins = [];
     for (let b = 0; b < 16; b++) {
-      bins.push((this.freqData[b] || 0) / 255);
+      bins[b] = (this.freqData[b] || 0) / 255;
     }
 
-    const isVip = this.bgmVersion === 'vip_techno';
-    const onBeat = (this.bgmStepIndex % 4 === 0) || subRaw > 0.42;
-
-    return {
-      active: true,
-      subEnergy: Math.min(1, subRaw * 1.55),
-      midHighEnergy: Math.min(1, midHighRaw * 1.65),
-      bins,
-      isVip,
-      onBeat
-    };
+    cache.active = true;
+    cache.subEnergy = Math.min(1, subRaw * 1.55);
+    cache.midHighEnergy = Math.min(1, midHighRaw * 1.65);
+    cache.isVip = isVip;
+    cache.onBeat = (this.bgmStepIndex % 4 === 0) || subRaw > 0.42;
+    return cache;
   },
 
   pauseForDaw() {

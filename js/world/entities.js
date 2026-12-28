@@ -1126,6 +1126,10 @@ const Entities = {
       }
 
       const kbSpeed = Math.hypot(n.knockbackVx || 0, n.knockbackVy || 0);
+      if (n.state !== 'aggro' && kbSpeed <= 0.18 && dist > 1200 && !(n.staggerTimer > 0) && !(n.hitFlash > 0)) {
+        n.isMovingNow = false;
+        return;
+      }
       if (kbSpeed > 0.18) {
         if (kbSpeed >= 4.5 && n.tier !== 'boss' && n.windupTimer > 0) {
           n.windupTimer = 0;

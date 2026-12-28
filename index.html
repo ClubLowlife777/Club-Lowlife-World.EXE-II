@@ -75,7 +75,7 @@
   <div id="crtVignette" class="crt-vignette pointer-events-none"></div>
 
   <!-- WELCOMING, STREAMLINED TOP HUD (Clean 2-Strip Layout for Casuals & Players) -->
-  <header class="absolute top-0 left-0 right-0 z-30 px-2.5 py-1.5 bg-slate-950/88 border-b border-[#00f0ff]/30 backdrop-blur-md flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5">
+  <header class="absolute top-0 left-0 right-0 z-30 px-2.5 py-1.5 bg-slate-950/95 border-b border-[#00f0ff]/30 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5">
     <!-- Row 1: Identity, Instant Music Broadcast Player & Casual Guide/Links CTA -->
     <div class="flex items-center justify-between gap-1.5 w-full sm:w-auto min-w-0">
       <div class="flex items-center gap-1.5 min-w-0 shrink">
@@ -193,7 +193,7 @@
     <div id="questTrackerPill" class="hidden"></div>
     
     <!-- Proximity Interaction Banner (Clear of Mobile Controls) -->
-    <div id="interactionPrompt" class="hidden pointer-events-auto absolute bottom-44 sm:bottom-12 z-30 px-3.5 py-2 bg-black/95 border-2 border-[#a855f7] text-[#a855f7] rounded-lg shadow-[0_0_20px_rgba(168,85,247,0.6)] flex items-center gap-2 font-mono text-[11px] sm:text-sm backdrop-blur active:scale-95 transition cursor-pointer max-w-[92vw]">
+    <div id="interactionPrompt" class="hidden pointer-events-auto absolute bottom-44 sm:bottom-12 z-30 px-3.5 py-2 bg-black/95 border-2 border-[#a855f7] text-[#a855f7] rounded-lg shadow-[0_0_20px_rgba(168,85,247,0.6)] flex items-center gap-2 font-mono text-[11px] sm:text-sm active:scale-95 transition cursor-pointer max-w-[92vw]">
       <span class="w-2.5 h-2.5 shrink-0 rounded-full bg-[#a855f7] prompt-pulse"></span>
       <span id="promptText" class="font-bold text-white tracking-wide truncate">TAP ACTION [E]</span>
     </div>
@@ -208,7 +208,7 @@
   <div id="touchControls" class="sm:hidden pointer-events-none fixed inset-x-0 bottom-[max(18px,env(safe-area-inset-bottom,12px))] z-30 px-3.5 flex items-end justify-between select-none">
     
     <!-- Left Hand: Ergonomic Analog Touch Joystick (Full Tilt = Auto-Sprint) -->
-    <div id="joystickZone" class="pointer-events-auto relative w-28 h-28 rounded-full bg-slate-950/75 border-2 border-[#00f0ff]/40 backdrop-blur-md flex items-center justify-center shadow-[0_0_20px_rgba(0,0,0,0.45)] mb-1">
+    <div id="joystickZone" class="pointer-events-auto relative w-28 h-28 rounded-full bg-slate-950/88 border-2 border-[#00f0ff]/40 flex items-center justify-center shadow-[0_0_20px_rgba(0,0,0,0.45)] mb-1">
       <div id="joystickKnob" class="w-12 h-12 rounded-full bg-gradient-to-br from-[#00f0ff] to-blue-600 border-2 border-white transform translate-x-0 translate-y-0 pointer-events-none shadow-md"></div>
     </div>
 
@@ -226,7 +226,7 @@
           <span class="text-[8px] font-mono text-amber-300">🧪<b id="touchVialCount">1</b></span>
         </button>
 
-        <button id="btnAction" class="btn-action-idle w-12 h-12 rounded-full border-2 border-cyan-400 font-cyber font-bold text-[9.5px] flex flex-col items-center justify-center backdrop-blur active:scale-90 shadow-lg">
+        <button id="btnAction" class="btn-action-idle w-12 h-12 rounded-full border-2 border-cyan-400 font-cyber font-bold text-[9.5px] flex flex-col items-center justify-center active:scale-90 shadow-lg">
           <span id="btnActionLabel">ACT</span>
           <span class="text-[7px] font-mono text-neutral-300">[E]</span>
         </button>
