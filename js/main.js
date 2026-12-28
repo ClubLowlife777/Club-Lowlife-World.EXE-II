@@ -179,6 +179,13 @@ function handleCanvasHudTap(clientX, clientY) {
       return true;
     }
   }
+  if (camera.ultHudBounds) {
+    const b = camera.ultHudBounds;
+    if (cx >= b.x && cx <= b.x + b.w && cy >= b.y && cy <= b.y + b.h) {
+      if (window.Combat && typeof Combat.triggerUltimate === 'function') Combat.triggerUltimate();
+      return true;
+    }
+  }
   return false;
 }
 
@@ -296,6 +303,11 @@ function draw() {
 
   ctx.restore();
 
+  if (typeof Combat !== 'undefined' && (Combat.ultStormTimer > 0 || (Combat.ultMeteors && Combat.ultMeteors.length > 0))) {
+    ctx.fillStyle = 'rgba(88, 28, 135, 0.14)';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+  }
+
   if (dim === 'wasteland') {
     drawRainOverlay();
   } else if (dim === 'horizon') {
@@ -306,6 +318,9 @@ function draw() {
   drawOffscreenThreatIndicators(dim);
   drawTacticalRadar(dim);
   drawCombatStyleHud();
+  if (typeof Combat !== 'undefined' && Combat.ultCutsceneTimer > 0) {
+    drawUltComicCutscene();
+  }
 }
 
 const OBSTACLE_THEMES = {
@@ -1263,8 +1278,14 @@ function drawDimensionLighting(dim) {
 
   ctx.save();
 
-  // Priority 1: Live combat explosions & slashes
+  // Priority 1: Active Astral Eclipse meteors, live combat explosions & slashes
   if (typeof Combat !== 'undefined') {
+    if (Combat.ultMeteors && Combat.ultMeteors.length > 0) {
+      for (let i = 0; i < Combat.ultMeteors.length && drawn < MAX_LIGHTS; i++) {
+        const m = Combat.ultMeteors[i];
+        addLight(m.x, m.y, Math.max(95, m.radius * 5.2), 168, 85, 247, 0.34);
+      }
+    }
     if (Combat.explosions && Combat.explosions.length > 0) {
       for (let i = 0; i < Combat.explosions.length && drawn < MAX_LIGHTS; i++) {
         const exp = Combat.explosions[i];
@@ -2884,6 +2905,91 @@ function drawPortalsAndEntities(dim) {
     ctx.restore();
   }
 
+  // Dash Aim-Assist Lock-On Reticle (zero shadowBlur, 4 rotating corner brackets)
+  if (typeof Combat !== 'undefined' && typeof Combat.getPreviewDashTarget === 'function') {
+    const assist = Combat.getPreviewDashTarget();
+    if (assist && isRectInView(assist.x - 36, assist.y - 36, 72, 72, 16)) {
+      const retCol = assist.isChain ? '#c084fc' : '#00f0ff';
+      const pulse = 1 + Math.sin(_frameNow * 0.014) * 0.08;
+      const r = 20 * pulse;
+      const br = 7;
+      ctx.save();
+      ctx.translate(assist.x, assist.y);
+      ctx.rotate(_frameNow * 0.004);
+      ctx.strokeStyle = retCol;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-r, -r + br); ctx.lineTo(-r, -r); ctx.lineTo(-r + br, -r);
+      ctx.moveTo(r - br, -r); ctx.lineTo(r, -r); ctx.lineTo(r, -r + br);
+      ctx.moveTo(r, r - br); ctx.lineTo(r, r); ctx.lineTo(r - br, r);
+      ctx.moveTo(-r + br, r); ctx.lineTo(-r, r); ctx.lineTo(-r, r - br);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  // Active Astral Eclipse Purple Meteors (ground sigil + plasma tail + glow sprite + core)
+  if (typeof Combat !== 'undefined' && Combat.ultMeteors && Combat.ultMeteors.length > 0) {
+    const mGlow = getGlowSprite(168, 85, 247);
+    for (let i = 0; i < Combat.ultMeteors.length; i++) {
+      const m = Combat.ultMeteors[i];
+      const progress = 1 - Math.max(0, m.life / (m.maxLife || 20));
+      // Ground arcane target sigil
+      if (isRectInView(m.tx - 48, m.ty - 48, 96, 96, 16)) {
+        const sigR = 14 + progress * 28;
+        ctx.save();
+        ctx.translate(m.tx, m.ty);
+        ctx.globalAlpha = 0.35 + progress * 0.45;
+        ctx.strokeStyle = '#c084fc';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, sigR, sigR * 0.56, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = '#f5d0fe';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(-sigR * 0.65, 0); ctx.lineTo(sigR * 0.65, 0);
+        ctx.moveTo(0, -sigR * 0.38); ctx.lineTo(0, sigR * 0.38);
+        ctx.stroke();
+        ctx.restore();
+      }
+      // Meteor diagonal tail + core
+      if (isRectInView(m.x - 90, m.y - 170, 220, 220, 20)) {
+        const tailX = m.x - m.vx * 8.5;
+        const tailY = m.y - m.vy * 8.5;
+        ctx.save();
+        ctx.fillStyle = 'rgba(168, 85, 247, 0.45)';
+        ctx.beginPath();
+        ctx.moveTo(tailX, tailY);
+        ctx.lineTo(m.x - m.radius * 0.72, m.y - m.radius * 0.35);
+        ctx.lineTo(m.x + m.radius * 0.72, m.y + m.radius * 0.35);
+        ctx.closePath();
+        ctx.fill();
+
+        if (mGlow && typeof ctx.drawImage === 'function') {
+          const gRad = m.radius * 2.4;
+          ctx.globalAlpha = 0.65;
+          ctx.drawImage(mGlow, m.x - gRad, m.y - gRad, gRad * 2, gRad * 2);
+        }
+
+        ctx.globalAlpha = 1.0;
+        ctx.fillStyle = '#581c87';
+        ctx.beginPath();
+        ctx.arc(m.x, m.y, m.radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#c084fc';
+        ctx.beginPath();
+        ctx.arc(m.x - m.radius * 0.14, m.y + m.radius * 0.14, m.radius * 0.68, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(m.x - m.radius * 0.22, m.y + m.radius * 0.22, m.radius * 0.32, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+  }
+
   if (typeof Combat !== 'undefined' && Combat.renderDamageNumbers) {
     Combat.renderDamageNumbers(ctx);
   }
@@ -3100,49 +3206,412 @@ function drawTaperedCrescent(ctx, cx, cy, radius, startAngle, endAngle, thicknes
 function drawCombatStyleHud() {
   if (!window.Combat || typeof Combat.getStyleRankInfo !== 'function') return;
   const info = Combat.getStyleRankInfo();
-  const now = Date.now();
+  const now = _frameNow;
   const hasVamp = window.State && typeof State.hasRelicEquipped === 'function' && State.hasRelicEquipped('relic_vampire_limiter');
   const activeCooldownMs = hasVamp ? 560 : (Combat.DASH_COOLDOWN_MS || 850);
   const dashRem = Math.max(0, Combat.dashCooldown - now);
   const dashPct = 1 - Math.min(1, dashRem / activeCooldownMs);
   const beatActive = (now - (Combat.lastBeatSyncTime || 0)) < 450;
+  const chainActive = (Combat.dashChainCount || 0) > 0 && now <= (Combat.dashChainWindowUntil || 0);
+
+  const ultMax = Combat.ULT_MAX || 100;
+  const ultPctVal = Math.max(0, Math.min(1, (Combat.ultCharge || 0) / ultMax));
+  const ultReady = ultPctVal >= 1;
+  const ultPulse = ultReady ? (0.65 + Math.sin(now * 0.012) * 0.35) : 1.0;
+  const streak = Combat.unbrokenHits || 0;
 
   const isMobile = canvas.width < 640;
   const headerBottom = cachedHeaderHeight + 6;
   const wx = 8;
   const wy = headerBottom;
-  const boxW = isMobile ? 136 : 156;
+  const boxW = isMobile ? 144 : 168;
+  const boxH = Combat.stylePoints > 0 ? 74 : 46;
   const barW = boxW - 14;
 
+  camera.ultHudBounds = { x: wx, y: wy + 22, w: boxW, h: 22 };
+
   ctx.save();
-  ctx.fillStyle = 'rgba(7, 10, 18, 0.86)';
-  ctx.fillRect(wx, wy, boxW, Combat.stylePoints > 0 ? 52 : 24);
-  ctx.strokeStyle = Combat.stylePoints > 0 ? info.color : 'rgba(0, 240, 255, 0.45)';
-  ctx.lineWidth = 1.5;
-  ctx.strokeRect(wx, wy, boxW, Combat.stylePoints > 0 ? 52 : 24);
+  ctx.fillStyle = 'rgba(7, 10, 18, 0.88)';
+  ctx.fillRect(wx, wy, boxW, boxH);
+  ctx.strokeStyle = ultReady ? '#facc15' : (Combat.stylePoints > 0 ? info.color : 'rgba(0, 240, 255, 0.45)');
+  ctx.lineWidth = ultReady ? 2 : 1.5;
+  ctx.strokeRect(wx, wy, boxW, boxH);
 
-  ctx.fillStyle = '#94a3b8';
+  // Row 1: DASH / ZIP-CHAIN
+  ctx.fillStyle = chainActive ? '#c084fc' : '#94a3b8';
   ctx.font = 'bold 8px "Share Tech Mono"';
-  ctx.fillText(dashPct >= 1 ? "DASH [SPC]: READY" : "DASH: RECHARGING", wx + 7, wy + 11);
+  ctx.fillText(
+    chainActive ? `⚡ CHAIN x${Combat.dashChainCount}!` : (dashPct >= 1 ? "DASH [SPC]: READY" : "DASH: RECHARGING"),
+    wx + 7, wy + 11
+  );
   ctx.fillStyle = '#1e293b';
-  ctx.fillRect(wx + 7, wy + 15, barW, 4);
-  ctx.fillStyle = dashPct >= 1 ? '#00f0ff' : '#a855f7';
-  ctx.fillRect(wx + 7, wy + 15, barW * dashPct, 4);
+  ctx.fillRect(wx + 7, wy + 14, barW, 4);
+  ctx.fillStyle = chainActive ? '#c084fc' : (dashPct >= 1 ? '#00f0ff' : '#a855f7');
+  ctx.fillRect(wx + 7, wy + 14, barW * dashPct, 4);
 
+  // Row 2: Dedicated Purple ULT [U] Meter
+  ctx.fillStyle = ultReady ? '#facc15' : '#d8b4fe';
+  ctx.font = 'bold 8px "Share Tech Mono"';
+  ctx.fillText(
+    ultReady ? "☄️ ULT [U]: READY!" : `☄️ ULT [U]: ${Math.floor(ultPctVal * 100)}%`,
+    wx + 7, wy + 31
+  );
+  if (streak >= 3) {
+    ctx.fillStyle = '#fb923c';
+    ctx.fillText(`🔥x${streak}`, wx + boxW - (streak >= 10 ? 30 : 25), wy + 31);
+  }
+  ctx.fillStyle = '#1e1b2e';
+  ctx.fillRect(wx + 7, wy + 35, barW, 5);
+  ctx.globalAlpha = ultPulse;
+  ctx.fillStyle = ultReady ? '#facc15' : '#a855f7';
+  ctx.fillRect(wx + 7, wy + 35, barW * ultPctVal, 5);
+  if (!ultReady && ultPctVal > 0.04) {
+    ctx.fillStyle = '#e879f9';
+    ctx.fillRect(wx + 7, wy + 35, barW * ultPctVal, 1.8);
+  }
+  ctx.globalAlpha = 1.0;
+
+  // Row 3: Style Rank + Combo Multiplier + Beat Sync
   if (Combat.stylePoints > 0) {
     ctx.fillStyle = info.color;
     ctx.font = isMobile ? 'bold 10px "Chakra Petch"' : 'bold 11px "Chakra Petch"';
-    ctx.fillText(`RANK: ${info.rank}`, wx + 7, wy + 34);
+    ctx.fillText(`RANK: ${info.rank}`, wx + 7, wy + 57);
 
     ctx.fillStyle = '#ffffff';
     ctx.font = 'bold 8px "Share Tech Mono"';
-    ctx.fillText(`${Combat.comboHits} HIT // ${info.mult.toFixed(2)}x🪙`, wx + 7, wy + 46);
+    ctx.fillText(`${Combat.comboHits} HIT // ${info.mult.toFixed(2)}x🪙`, wx + 7, wy + 68);
 
     if (beatActive) {
       ctx.fillStyle = '#facc15';
-      ctx.fillText("🎵 BEAT!", wx + boxW - 44, wy + 46);
+      ctx.fillText("🎵 BEAT!", wx + boxW - 44, wy + 68);
     }
   }
+  ctx.restore();
+}
+
+function drawCloseUpSkinPortrait(skin, cx, cy, scale, prog) {
+  const coat = skin.coat || '#090b10';
+  const trim = skin.trim || '#a855f7';
+  const visor = skin.visor || '#c084fc';
+  const rarity = skin.rarity || 'common';
+  const theme = getSkinAnimationTheme(skin);
+  const coatHi = shadeHexColor(coat, 38);
+  const coatLo = shadeHexColor(coat, -32);
+  const trimHi = shadeHexColor(trim, 32);
+
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.scale(scale, scale);
+
+  // Sacred-geometry astral halo behind mythic/legendary/celestial skins
+  if (rarity === 'mythic' || rarity === 'legendary' || theme === 'celestial') {
+    ctx.save();
+    ctx.strokeStyle = rarity === 'mythic' ? '#facc15' : '#e879f9';
+    ctx.lineWidth = 3;
+    ctx.globalAlpha = 0.85;
+    ctx.beginPath();
+    ctx.arc(0, -34, 48, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(-60, -34); ctx.lineTo(-42, -34);
+    ctx.moveTo(42, -34); ctx.lineTo(60, -34);
+    ctx.moveTo(0, -90); ctx.lineTo(0, -76);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Shoulders & Jacket Silhouette
+  ctx.fillStyle = coatLo;
+  ctx.beginPath();
+  ctx.moveTo(-78, 92);
+  ctx.lineTo(-68, 22);
+  ctx.lineTo(-26, 2);
+  ctx.lineTo(26, 2);
+  ctx.lineTo(68, 22);
+  ctx.lineTo(78, 92);
+  ctx.closePath();
+  ctx.fill();
+
+  // Jacket Core & Lit Left Facet
+  ctx.fillStyle = coat;
+  ctx.beginPath();
+  ctx.moveTo(-66, 92);
+  ctx.lineTo(-56, 28);
+  ctx.lineTo(0, 12);
+  ctx.lineTo(56, 28);
+  ctx.lineTo(66, 92);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = coatHi;
+  ctx.beginPath();
+  ctx.moveTo(-58, 92);
+  ctx.lineTo(-50, 30);
+  ctx.lineTo(-10, 16);
+  ctx.lineTo(-14, 92);
+  ctx.closePath();
+  ctx.fill();
+
+  // High Collar & Trim Lapels
+  ctx.fillStyle = trim;
+  ctx.beginPath();
+  ctx.moveTo(-36, 10); ctx.lineTo(-10, 44); ctx.lineTo(-22, 92); ctx.lineTo(-44, 42);
+  ctx.closePath();
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(36, 10); ctx.lineTo(10, 44); ctx.lineTo(22, 92); ctx.lineTo(44, 42);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.strokeStyle = trimHi;
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.moveTo(-34, 14); ctx.lineTo(-12, 46);
+  ctx.moveTo(34, 14); ctx.lineTo(12, 46);
+  ctx.stroke();
+
+  // Neck
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(-16, -8, 32, 24);
+
+  // Helmet / Hood Head
+  ctx.fillStyle = coat;
+  ctx.beginPath();
+  ctx.moveTo(-34, -56);
+  ctx.lineTo(0, -72);
+  ctx.lineTo(34, -56);
+  ctx.lineTo(38, -18);
+  ctx.lineTo(22, 2);
+  ctx.lineTo(-22, 2);
+  ctx.lineTo(-38, -18);
+  ctx.closePath();
+  ctx.fill();
+
+  // Head Specular Rim & Bold Comic Ink Outline
+  ctx.fillStyle = coatHi;
+  ctx.beginPath();
+  ctx.moveTo(-32, -52);
+  ctx.lineTo(-2, -68);
+  ctx.lineTo(-6, -24);
+  ctx.lineTo(-34, -22);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.strokeStyle = '#000000';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(-34, -56); ctx.lineTo(0, -72); ctx.lineTo(34, -56);
+  ctx.lineTo(38, -18); ctx.lineTo(22, 2); ctx.lineTo(-22, 2); ctx.lineTo(-38, -18);
+  ctx.closePath();
+  ctx.stroke();
+
+  // Accent Stripe / Emblem by Theme
+  if (theme === 'music') {
+    // Glowing DJ headphones cups
+    ctx.fillStyle = trim;
+    ctx.fillRect(-46, -42, 10, 26);
+    ctx.fillRect(36, -42, 10, 26);
+    ctx.fillStyle = visor;
+    ctx.fillRect(-44, -36, 4, 14);
+    ctx.fillRect(40, -36, 4, 14);
+  } else if (theme === 'ember') {
+    ctx.strokeStyle = '#fb923c';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(-26, -60); ctx.lineTo(-8, -46); ctx.lineTo(0, -64); ctx.lineTo(10, -46); ctx.lineTo(26, -60);
+    ctx.stroke();
+  } else if (theme === 'glitch') {
+    ctx.fillStyle = '#00f0ff';
+    ctx.fillRect(-42, -32, 14, 4);
+    ctx.fillStyle = '#ec4899';
+    ctx.fillRect(28, -22, 16, 4);
+  } else {
+    ctx.fillStyle = trimHi;
+    ctx.fillRect(-3, -64, 6, 18);
+  }
+
+  // Visor Band
+  ctx.fillStyle = '#05070c';
+  ctx.beginPath();
+  ctx.moveTo(-31, -35); ctx.lineTo(31, -35); ctx.lineTo(27, -18); ctx.lineTo(-27, -18);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = visor;
+  ctx.beginPath();
+  ctx.moveTo(-28, -32); ctx.lineTo(28, -32); ctx.lineTo(24, -22); ctx.lineTo(-24, -22);
+  ctx.closePath();
+  ctx.fill();
+
+  // Sharp Anime Visor Specular Glint + Star Flare
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.moveTo(-22, -30); ctx.lineTo(-4, -30); ctx.lineTo(-10, -24); ctx.lineTo(-24, -24);
+  ctx.closePath();
+  ctx.fill();
+
+  const flareScale = 0.8 + Math.sin(prog * Math.PI * 3) * 0.45;
+  ctx.translate(16, -27);
+  ctx.scale(flareScale, flareScale);
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.moveTo(0, -18); ctx.lineTo(3, -3); ctx.lineTo(22, 0); ctx.lineTo(3, 3);
+  ctx.lineTo(0, 18); ctx.lineTo(-3, 3); ctx.lineTo(-22, 0); ctx.lineTo(-3, -3);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.restore();
+}
+
+function drawUltComicCutscene() {
+  if (typeof Combat === 'undefined' || Combat.ultCutsceneTimer <= 0) return;
+  const maxT = Combat.ultCutsceneMax || 48;
+  const t = Combat.ultCutsceneTimer;
+  const prog = 1 - (t / maxT);
+  const w = canvas.width;
+  const h = canvas.height;
+  const isMobile = w < 640;
+
+  // Slide-in / hold / snap-out easing
+  let slide = 0;
+  if (prog < 0.16) {
+    const p = prog / 0.16;
+    slide = -(1 - p * p) * 1.1;
+  } else if (prog > 0.84) {
+    const p = (prog - 0.84) / 0.16;
+    slide = p * p * 1.15;
+  }
+
+  const bandH = Math.min(h * 0.48, isMobile ? 250 : 300);
+  const cy = h * 0.50;
+  const slant = Math.min(48, h * 0.08);
+  const skin = Combat.ultSkinSnapshot || { id: 'enforcer', name: 'OPERATIVE', rarity: 'common', coat: '#090b10', trim: '#a855f7', visor: '#c084fc' };
+
+  ctx.save();
+  // Darkened comic backdrop dimmer
+  ctx.fillStyle = 'rgba(10, 4, 22, 0.72)';
+  ctx.fillRect(0, 0, w, h);
+
+  // Slanted clipped comic strip panel
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(0, cy - bandH * 0.5 + slant * 0.5);
+  ctx.lineTo(w, cy - bandH * 0.5 - slant * 0.5);
+  ctx.lineTo(w, cy + bandH * 0.5 - slant * 0.5);
+  ctx.lineTo(0, cy + bandH * 0.5 + slant * 0.5);
+  ctx.closePath();
+  ctx.clip();
+
+  // Deep mystical purple panel background
+  ctx.fillStyle = '#1b0b34';
+  ctx.fillRect(0, cy - bandH, w, bandH * 2);
+
+  // Pre-baked purple glow sprite behind portrait
+  const pGlow = getGlowSprite(168, 85, 247);
+  if (pGlow && typeof ctx.drawImage === 'function') {
+    const gSz = bandH * 2.1;
+    ctx.globalAlpha = 0.65;
+    ctx.drawImage(pGlow, w * 0.34 - gSz * 0.5, cy - gSz * 0.5, gSz, gSz);
+    ctx.globalAlpha = 1.0;
+  }
+
+  // 20 radial comic speed-line triangles
+  const originX = w * 0.34;
+  ctx.fillStyle = '#4c1d95';
+  for (let i = 0; i < 20; i++) {
+    const ang = (i / 20) * Math.PI * 2 + prog * 0.35;
+    const spread = 0.045 + (i % 3) * 0.015;
+    const rLen = w * 1.1;
+    ctx.globalAlpha = i % 2 === 0 ? 0.55 : 0.30;
+    ctx.beginPath();
+    ctx.moveTo(originX + Math.cos(ang) * 44, cy + Math.sin(ang) * 44);
+    ctx.lineTo(originX + Math.cos(ang - spread) * rLen, cy + Math.sin(ang - spread) * rLen);
+    ctx.lineTo(originX + Math.cos(ang + spread) * rLen, cy + Math.sin(ang + spread) * rLen);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1.0;
+
+  // Halftone corner dots
+  ctx.fillStyle = 'rgba(232, 121, 249, 0.28)';
+  for (let gx = 0; gx < 6; gx++) {
+    for (let gy = 0; gy < 4; gy++) {
+      const r = Math.max(1.2, 4.2 - (gx + gy) * 0.45);
+      ctx.beginPath();
+      ctx.arc(w - 22 - gx * 16, cy - bandH * 0.42 + gy * 16, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // Rotating sacred-geometry rune circle
+  ctx.save();
+  ctx.translate(originX, cy);
+  ctx.rotate(prog * 1.8);
+  ctx.strokeStyle = 'rgba(192, 132, 252, 0.55)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(0, 0, bandH * 0.46, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(0, -bandH * 0.44);
+  ctx.lineTo(bandH * 0.38, bandH * 0.22);
+  ctx.lineTo(-bandH * 0.38, bandH * 0.22);
+  ctx.closePath();
+  ctx.stroke();
+  ctx.rotate(Math.PI);
+  ctx.beginPath();
+  ctx.moveTo(0, -bandH * 0.44);
+  ctx.lineTo(bandH * 0.38, bandH * 0.22);
+  ctx.lineTo(-bandH * 0.38, bandH * 0.22);
+  ctx.closePath();
+  ctx.stroke();
+  ctx.restore();
+
+  // Up-Close Equipped Hero Portrait
+  const portraitScale = isMobile ? 1.15 : 1.48;
+  drawCloseUpSkinPortrait(skin, w * 0.34 + slide * w * 0.45, cy + bandH * 0.14, portraitScale, prog);
+
+  // Comic Headline & Skin Name Callout
+  const textX = w * 0.62 - slide * w * 0.25;
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#000000';
+  ctx.font = isMobile ? 'italic bold 24px "Chakra Petch"' : 'italic bold 40px "Chakra Petch"';
+  ctx.fillText('ASTRAL ECLIPSE!!', textX + 4, cy + 2);
+  ctx.fillStyle = '#facc15';
+  ctx.fillText('ASTRAL ECLIPSE!!', textX, cy - 2);
+
+  ctx.fillStyle = '#e879f9';
+  ctx.font = isMobile ? 'bold 10px "Share Tech Mono"' : 'bold 13px "Share Tech Mono"';
+  ctx.fillText(`// ${String(skin.name || 'OPERATIVE').toUpperCase()}`, textX, cy + (isMobile ? 22 : 28));
+
+  ctx.fillStyle = '#f5d0fe';
+  ctx.font = isMobile ? 'bold 9px "Share Tech Mono"' : 'bold 11px "Share Tech Mono"';
+  ctx.fillText('ULTIMATE OVERDRIVE', textX, cy - (isMobile ? 28 : 40));
+
+  ctx.restore();
+
+  // Bold triple comic border along top & bottom edges of slanted panel
+  const drawEdge = (yOff, color, lw) => {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = lw;
+    ctx.beginPath();
+    ctx.moveTo(0, cy - bandH * 0.5 + slant * 0.5 + yOff);
+    ctx.lineTo(w, cy - bandH * 0.5 - slant * 0.5 + yOff);
+    ctx.moveTo(0, cy + bandH * 0.5 + slant * 0.5 + yOff);
+    ctx.lineTo(w, cy + bandH * 0.5 - slant * 0.5 + yOff);
+    ctx.stroke();
+  };
+  drawEdge(0, '#000000', 8);
+  drawEdge(0, '#c084fc', 4);
+  drawEdge(0, '#ffffff', 1.5);
+
+  // Brief impact flash on opening frames (48->45) and closing frames (4->1)
+  if (t >= maxT - 3 || t <= 4) {
+    ctx.fillStyle = t >= maxT - 3 ? 'rgba(255, 255, 255, 0.42)' : 'rgba(232, 121, 249, 0.48)';
+    ctx.fillRect(0, 0, w, h);
+  }
+
   ctx.restore();
 }
 
@@ -3557,6 +4026,14 @@ function gameLoop() {
   if (Math.abs(camera.kickX) < 0.05) camera.kickX = 0;
   if (Math.abs(camera.kickY) < 0.05) camera.kickY = 0;
   if (camera.zoomPunch < 0.001) camera.zoomPunch = 0;
+
+  // Astral Eclipse Comic-Book Cutscene (freezes world sim while playing 48-frame close-up)
+  if (typeof Combat !== 'undefined' && Combat.ultCutsceneTimer > 0) {
+    if (typeof Combat.updateUltCutscene === 'function') Combat.updateUltCutscene();
+    draw();
+    requestAnimationFrame(gameLoop);
+    return;
+  }
 
   // Hit-Stop Micro-Freeze for Heavy Impacts & Parries
   if (typeof Combat !== 'undefined' && Combat.hitStopFrames > 0) {

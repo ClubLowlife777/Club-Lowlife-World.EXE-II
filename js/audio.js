@@ -6,6 +6,7 @@
 
 const AudioEngine = {
   ctx: null,
+  _lastMeteorSfxMs: 0,
   isBgmPlaying: false,
   _pausedByDaw: false,
   sfxMuted: false,
@@ -805,6 +806,158 @@ const AudioEngine = {
       }
     } catch (e) {
       console.warn("SFX synthesis error:", e);
+    }
+  },
+
+  playUltSfx(kind) {
+    if (this.sfxMuted) return;
+    if (!this.ctx) this.init();
+    if (!this.ctx) return;
+    try {
+      if (this.ctx.state === 'suspended') this.ctx.resume();
+      const now = this.ctx.currentTime;
+      const dest = this.sfxMasterGain || this.ctx.destination;
+
+      if (kind === 'ready') {
+        const notes = [587.33, 880, 1174.66];
+        notes.forEach((freq, idx) => {
+          const t = now + idx * 0.055;
+          const tri = this.ctx.createOscillator();
+          const sin = this.ctx.createOscillator();
+          const g = this.ctx.createGain();
+          tri.type = 'triangle';
+          sin.type = 'sine';
+          tri.frequency.setValueAtTime(freq, t);
+          sin.frequency.setValueAtTime(freq * 1.005, t);
+          g.gain.setValueAtTime(0.001, t);
+          g.gain.linearRampToValueAtTime(0.14, t + 0.015);
+          g.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
+          tri.connect(g);
+          sin.connect(g);
+          g.connect(dest);
+          tri.start(t); sin.start(t);
+          tri.stop(t + 0.25); sin.stop(t + 0.25);
+        });
+      } else if (kind === 'activate') {
+        // Sub-808 drop (sine 130Hz -> 32Hz over 0.45s)
+        const sub = this.ctx.createOscillator();
+        const subG = this.ctx.createGain();
+        sub.type = 'sine';
+        sub.frequency.setValueAtTime(130, now);
+        sub.frequency.exponentialRampToValueAtTime(32, now + 0.45);
+        subG.gain.setValueAtTime(0.36, now);
+        subG.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
+        sub.connect(subG);
+        subG.connect(dest);
+        sub.start(now);
+        sub.stop(now + 0.50);
+
+        // Rising astral shimmer (sawtooth through lowpass 240Hz -> 1320Hz over 0.38s)
+        const shimmer = this.ctx.createOscillator();
+        const flt = this.ctx.createBiquadFilter();
+        const shG = this.ctx.createGain();
+        shimmer.type = 'sawtooth';
+        shimmer.frequency.setValueAtTime(220, now);
+        shimmer.frequency.exponentialRampToValueAtTime(660, now + 0.38);
+        flt.type = 'lowpass';
+        flt.frequency.setValueAtTime(240, now);
+        flt.frequency.exponentialRampToValueAtTime(1320, now + 0.38);
+        shG.gain.setValueAtTime(0.02, now);
+        shG.gain.linearRampToValueAtTime(0.18, now + 0.20);
+        shG.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
+        shimmer.connect(flt);
+        flt.connect(shG);
+        shG.connect(dest);
+        shimmer.start(now);
+        shimmer.stop(now + 0.44);
+
+        // Crisp noise transient snap
+        const len = Math.floor(this.ctx.sampleRate * 0.08);
+        const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len);
+        const noise = this.ctx.createBufferSource();
+        noise.buffer = buf;
+        const nFlt = this.ctx.createBiquadFilter();
+        nFlt.type = 'highpass';
+        nFlt.frequency.setValueAtTime(1600, now);
+        const nG = this.ctx.createGain();
+        nG.gain.setValueAtTime(0.16, now);
+        nG.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+        noise.connect(nFlt);
+        nFlt.connect(nG);
+        nG.connect(dest);
+        noise.start(now);
+      } else if (kind === 'meteor_hit') {
+        const nowMs = Date.now();
+        if (nowMs - this._lastMeteorSfxMs < 75) return;
+        this._lastMeteorSfxMs = nowMs;
+
+        // Heavy cosmic 808 thud
+        const sub = this.ctx.createOscillator();
+        const subG = this.ctx.createGain();
+        sub.type = 'sine';
+        sub.frequency.setValueAtTime(98, now);
+        sub.frequency.exponentialRampToValueAtTime(28, now + 0.24);
+        subG.gain.setValueAtTime(0.32, now);
+        subG.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+        sub.connect(subG);
+        subG.connect(dest);
+        sub.start(now);
+        sub.stop(now + 0.26);
+
+        // Mid crunch
+        const mid = this.ctx.createOscillator();
+        const midG = this.ctx.createGain();
+        mid.type = 'triangle';
+        mid.frequency.setValueAtTime(190, now);
+        mid.frequency.exponentialRampToValueAtTime(52, now + 0.14);
+        midG.gain.setValueAtTime(0.20, now);
+        midG.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+        mid.connect(midG);
+        midG.connect(dest);
+        mid.start(now);
+        mid.stop(now + 0.16);
+
+        // Noise burst through lowpass 950Hz
+        const len = Math.floor(this.ctx.sampleRate * 0.16);
+        const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len);
+        const noise = this.ctx.createBufferSource();
+        noise.buffer = buf;
+        const nFlt = this.ctx.createBiquadFilter();
+        nFlt.type = 'lowpass';
+        nFlt.frequency.setValueAtTime(950, now);
+        const nG = this.ctx.createGain();
+        nG.gain.setValueAtTime(0.22, now);
+        nG.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+        noise.connect(nFlt);
+        nFlt.connect(nG);
+        nG.connect(dest);
+        noise.start(now);
+
+        // Subtle crystal harmonic
+        const crys = this.ctx.createOscillator();
+        const crysG = this.ctx.createGain();
+        crys.type = 'sine';
+        crys.frequency.setValueAtTime(1046.5, now);
+        crys.frequency.exponentialRampToValueAtTime(523.25, now + 0.14);
+        crysG.gain.setValueAtTime(0.06, now);
+        crysG.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+        crys.connect(crysG);
+        crysG.connect(dest);
+        crys.start(now);
+        crys.stop(now + 0.16);
+
+        try {
+          if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+            navigator.vibrate(18);
+          }
+        } catch (vibErr) {}
+      }
+    } catch (e) {
+      console.warn("ULT SFX synthesis error:", e);
     }
   }
 };

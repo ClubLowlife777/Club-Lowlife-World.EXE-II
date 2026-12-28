@@ -27,11 +27,29 @@ const Combat = {
   shootChargeStartTime: 0,
   shootCooldown: 0,
 
-  // Phase Dash State ([Space] / Touch Dash)
+  // Phase Dash State ([Space] / Touch Dash) & Zip-Chaining
   dashCooldown: 0,
   DASH_COOLDOWN_MS: 850,
+  dashChainCount: 0,
+  dashChainWindowUntil: 0,
+  lastDashTargetId: null,
   lastWeaponSwingTime: 0,
   lastWeaponColor: '#00f0ff',
+
+  // Ultimate Meter & Astral Eclipse Meteor Storm State
+  ultCharge: 0,
+  ULT_MAX: 100,
+  unbrokenHits: 0,
+  ultReadyNotified: false,
+  _lastDomUltPct: -1,
+  ultCutsceneTimer: 0,
+  ultCutsceneMax: 48,
+  ultSkinSnapshot: null,
+  ultStormTimer: 0,
+  ultMeteors: [],
+  ultMeteorQueue: [],
+  ultNextSpawnDelay: 0,
+  ultHitCounts: {},
 
   // Hit-Stop Micro-Freeze & Slow-Motion Kill-Cam Counters (Frames)
   hitStopFrames: 0,
@@ -60,6 +78,15 @@ const Combat = {
     this.telegraphs = [];
     this.groundDecals = [];
     this.debrisShards = [];
+    this.ultMeteors = [];
+    this.ultMeteorQueue = [];
+    this.ultCutsceneTimer = 0;
+    this.ultStormTimer = 0;
+    this.ultNextSpawnDelay = 0;
+    this.ultHitCounts = {};
+    this.dashChainCount = 0;
+    this.dashChainWindowUntil = 0;
+    this.lastDashTargetId = null;
     this.hitStopFrames = 0;
     this.slowMoFrames = 0;
     this._slowMoTick = 0;
@@ -118,11 +145,70 @@ const Combat = {
     this.styleDecayTimer = 270; // 4.5 seconds before decay begins
   },
 
+  syncUltDomButton() {
+    const pct = Math.min(100, Math.max(0, Math.floor(this.ultCharge)));
+    if (pct === this._lastDomUltPct) return;
+    this._lastDomUltPct = pct;
+    if (typeof document === 'undefined' || !document.getElementById) return;
+    const pctEl = document.getElementById('touchUltPct');
+    const btnEl = document.getElementById('btnUlt');
+    if (pctEl) {
+      pctEl.textContent = pct >= 100 ? '☄️MAX!' : `☄️${pct}%`;
+    }
+    if (btnEl && btnEl.classList) {
+      if (pct >= 100) {
+        btnEl.classList.add('border-amber-300', 'text-amber-200');
+        btnEl.classList.remove('border-purple-500/70', 'text-purple-200');
+      } else {
+        btnEl.classList.remove('border-amber-300', 'text-amber-200');
+        btnEl.classList.add('border-purple-500/70', 'text-purple-200');
+      }
+    }
+  },
+
+  addUltCharge(baseAmount, sourceType = 'melee', hitCount = 1) {
+    if (this.ultCutsceneTimer > 0 || this.ultStormTimer > 0 || (this.ultMeteors && this.ultMeteors.length > 0)) {
+      return 0;
+    }
+    const prev = this.ultCharge;
+    const hits = Math.max(1, hitCount || 1);
+    this.unbrokenHits += hits;
+
+    const sourceMult = (sourceType === 'projectile') ? 1.0 : 1.35;
+    const pts = this.stylePoints;
+    const rankMult = pts >= 150 ? 1.60
+      : (pts >= 100 ? 1.45
+      : (pts >= 65 ? 1.32
+      : (pts >= 35 ? 1.20
+      : (pts >= 15 ? 1.10 : 1.00))));
+    const streakMult = 1 + Math.min(0.50, Math.floor(this.unbrokenHits / 4) * 0.08);
+    const gain = baseAmount * sourceMult * rankMult * streakMult;
+
+    this.ultCharge = Math.min(this.ULT_MAX, this.ultCharge + gain);
+    if (prev < this.ULT_MAX && this.ultCharge >= this.ULT_MAX && !this.ultReadyNotified) {
+      this.ultReadyNotified = true;
+      if (window.AudioEngine && typeof AudioEngine.playUltSfx === 'function') {
+        AudioEngine.playUltSfx('ready');
+      }
+      if (window.State && typeof State.showToast === 'function') {
+        State.showToast("☄️ ASTRAL ECLIPSE READY! [U]");
+      }
+    }
+    this.syncUltDomButton();
+    return gain;
+  },
+
   onPlayerDamaged() {
     if (this.stylePoints > 0) {
       this.stylePoints = Math.max(0, Math.floor(this.stylePoints * 0.62));
       this.comboHits = Math.max(0, Math.floor(this.comboHits * 0.5));
     }
+    this.unbrokenHits = 0;
+    this.ultCharge = Math.max(0, this.ultCharge - 18);
+    if (this.ultCharge < this.ULT_MAX) {
+      this.ultReadyNotified = false;
+    }
+    this.syncUltDomButton();
   },
 
   getStyleRankInfo() {
@@ -260,12 +346,136 @@ const Combat = {
   },
 
   // =========================================================================
+  // DASH AIM-ASSIST & MULTI-TARGET ZIP-CHAIN HELPERS
+  // =========================================================================
+  hasClearDashPath(x0, y0, x1, y1) {
+    const activeObs = (window.Dimensions && typeof Dimensions.getActiveObstacles === 'function')
+      ? Dimensions.getActiveObstacles()
+      : [];
+    const doors = (window.State && State.currentDimension === 'wasteland' && window.Dimensions && Dimensions.destructibleDoors)
+      ? Dimensions.destructibleDoors.filter(d => !d.shattered)
+      : [];
+    const sampleTs = [0.25, 0.5, 0.75, 0.92];
+    for (let i = 0; i < sampleTs.length; i++) {
+      const t = sampleTs[i];
+      const bx = x0 + (x1 - x0) * t - 9;
+      const by = y0 + (y1 - y0) * t - 12;
+      const box = { x: bx, y: by, width: 18, height: 24 };
+      for (let j = 0; j < activeObs.length; j++) {
+        if (this.checkCollision(box, activeObs[j])) return false;
+      }
+      for (let j = 0; j < doors.length; j++) {
+        if (this.checkCollision(box, doors[j])) return false;
+      }
+    }
+    return true;
+  },
+
+  findDashAssistTarget(aimDx, aimDy, hasMoveInput, isChainActive) {
+    if (!window.Entities || !Entities.player) return null;
+    const p = Entities.player;
+    const px = p.x + (p.width || 26) / 2;
+    const py = p.y + (p.height || 38) / 2;
+    const activeDim = window.State ? State.currentDimension : 'underground';
+    const hasPhaseBlade = (window.State && typeof State.hasRelicEquipped === 'function' && State.hasRelicEquipped('relic_phase_blade'));
+    const maxRange = hasPhaseBlade ? 215 : 195;
+
+    let aimLen = Math.hypot(aimDx, aimDy);
+    let ux = aimDx, uy = aimDy;
+    if (aimLen < 0.05) {
+      if (p.direction === 'up') { ux = 0; uy = -1; }
+      else if (p.direction === 'down') { ux = 0; uy = 1; }
+      else if (p.direction === 'left') { ux = -1; uy = 0; }
+      else if (p.direction === 'right') { ux = 1; uy = 0; }
+      else { ux = 0; uy = 1; }
+    } else {
+      ux /= aimLen;
+      uy /= aimLen;
+    }
+
+    const candidates = [];
+    if ((activeDim === 'wasteland' || activeDim === 'horizon') && Entities.hostileNpcs) {
+      for (let i = 0; i < Entities.hostileNpcs.length; i++) {
+        const n = Entities.hostileNpcs[i];
+        if (!n.alive || (n.dim || 'wasteland') !== activeDim) continue;
+        candidates.push(n);
+      }
+    } else if (activeDim === 'underground' && Entities.trainingDummies) {
+      for (let i = 0; i < Entities.trainingDummies.length; i++) {
+        candidates.push(Entities.trainingDummies[i]);
+      }
+    }
+
+    const minDot = hasMoveInput ? 0.38 : (isChainActive ? -0.85 : -0.25);
+    let best = null;
+    let bestScore = -Infinity;
+
+    for (let i = 0; i < candidates.length; i++) {
+      const cand = candidates[i];
+      const cx = cand.x + (cand.width || 28) / 2;
+      const cy = cand.y + (cand.height || 34) / 2;
+      const vx = cx - px;
+      const vy = cy - py;
+      const dist = Math.hypot(vx, vy);
+      if (dist < 8 || dist > maxRange) continue;
+
+      const nx = vx / dist;
+      const ny = vy / dist;
+      const dot = nx * ux + ny * uy;
+      if (dot < minDot && (hasMoveInput || dist >= 125)) continue;
+      if (!this.hasClearDashPath(px, py, cx, cy)) continue;
+
+      const freshBonus = (cand.id !== this.lastDashTargetId) ? 0.55 : -0.25;
+      const windupBonus = (cand.windupTimer > 0) ? 0.20 : 0;
+      const score = ((dot + 1) * 0.85) + (1 - dist / maxRange) * 0.95 + freshBonus + windupBonus;
+      if (score > bestScore) {
+        bestScore = score;
+        best = {
+          target: cand,
+          id: cand.id,
+          x: cx,
+          y: cy,
+          dx: nx,
+          dy: ny,
+          dist,
+          score,
+          isChain: isChainActive
+        };
+      }
+    }
+    return best;
+  },
+
+  getPreviewDashTarget() {
+    const now = Date.now();
+    if (this.ultCutsceneTimer > 0) return null;
+    if (this.dashCooldown - now > 220) return null;
+    if (!window.Entities || !Entities.player) return null;
+
+    let dx = 0, dy = 0, hasMoveInput = false;
+    if (window.Input && typeof Input.getMovementVector === 'function') {
+      const vec = Input.getMovementVector();
+      dx = vec.x;
+      dy = vec.y;
+      hasMoveInput = Math.hypot(dx, dy) >= 0.1;
+    }
+    const isChainActive = this.dashChainCount > 0 && now <= this.dashChainWindowUntil;
+    return this.findDashAssistTarget(dx, dy, hasMoveInput, isChainActive);
+  },
+
+  // =========================================================================
   // PHASE DASH ([Space] / Touch Button) WITH ZIP-THROUGH DAMAGE & PERFECT DODGE
   // =========================================================================
   triggerDash() {
     const now = Date.now();
     if (now < this.dashCooldown) return;
+    if (this.ultCutsceneTimer > 0) return;
     if (!window.Entities || !Entities.player) return;
+
+    if (now > this.dashChainWindowUntil) {
+      this.dashChainCount = 0;
+      this.lastDashTargetId = null;
+    }
 
     const p = Entities.player;
     const palette = this.getActiveSkinPalette();
@@ -281,12 +491,14 @@ const Combat = {
     }
 
     let dx = 0, dy = 0;
+    let hasMoveInput = false;
     if (window.Input && typeof Input.getMovementVector === 'function') {
       const vec = Input.getMovementVector();
       dx = vec.x;
       dy = vec.y;
+      hasMoveInput = Math.hypot(dx, dy) >= 0.1;
     }
-    if (Math.abs(dx) < 0.05 && Math.abs(dy) < 0.05) {
+    if (!hasMoveInput) {
       if (p.direction === 'up') dy = -1;
       else if (p.direction === 'down') dy = 1;
       else if (p.direction === 'left') dx = -1;
@@ -296,6 +508,15 @@ const Combat = {
       const mag = Math.hypot(dx, dy) || 1;
       dx /= mag;
       dy /= mag;
+    }
+
+    const isChainActive = this.dashChainCount > 0 && now <= this.dashChainWindowUntil;
+    const assist = this.findDashAssistTarget(dx, dy, hasMoveInput, isChainActive);
+    if (assist) {
+      dx = assist.dx;
+      dy = assist.dy;
+      if (Math.abs(dx) >= Math.abs(dy)) p.direction = dx >= 0 ? 'right' : 'left';
+      else p.direction = dy >= 0 ? 'down' : 'up';
     }
 
     // Check Perfect Phase (dashing right near an incoming enemy projectile, wind-up cone, or imminent telegraph)
@@ -356,17 +577,20 @@ const Combat = {
     const cfg = (window.State && State.DIMENSIONS) ? State.DIMENSIONS[State.currentDimension] : null;
 
     const steps = 8;
-    const totalDist = hasPhaseBlade ? 156 : 138;
+    const totalDist = assist
+      ? Math.min(hasPhaseBlade ? 195 : 178, Math.max(104, assist.dist + 34))
+      : (hasPhaseBlade ? 156 : 138);
     const stepX = (dx * totalDist) / steps;
     const stepY = (dy * totalDist) / steps;
 
     const dashDmg = Math.round(
       48 * this.getPlayerLevelDamageMult() * (isHypercharged ? 1.4 : 1.0) * (hasPhaseBlade ? 1.8 : 1.0)
     );
-    const dashHitRadius = hasPhaseBlade ? 58 : 44;
-    const dashTrailCol = hasPhaseBlade ? '#c084fc' : palette.primary;
+    const dashHitRadius = assist ? (hasPhaseBlade ? 62 : 50) : (hasPhaseBlade ? 58 : 44);
+    const dashTrailCol = (hasPhaseBlade || isChainActive) ? '#c084fc' : palette.primary;
     const dashedIds = new Set();
     let dashHits = 0;
+    let lastHitId = null;
 
     for (let s = 1; s <= steps; s++) {
       this.dashGhosts.push({
@@ -413,6 +637,7 @@ const Combat = {
           const dist = Math.hypot((npc.x + npc.width / 2) - pxMid, (npc.y + npc.height / 2) - pyMid);
           if (dist <= dashHitRadius) {
             dashedIds.add(npc.id);
+            lastHitId = npc.id;
             dashHits++;
             npc.hitFlash = 5;
             const knockAngle = Math.atan2(dy, dx);
@@ -427,6 +652,7 @@ const Combat = {
           const dist = Math.hypot((dummy.x + dummy.width / 2) - pxMid, (dummy.y + dummy.height / 2) - pyMid);
           if (dist <= dashHitRadius) {
             dashedIds.add(dummy.id);
+            lastHitId = dummy.id;
             dashHits++;
             dummy.hitFlash = 5;
             dummy.hitSquash = 0.85;
@@ -438,6 +664,12 @@ const Combat = {
       }
     }
 
+    if (lastHitId !== null) {
+      this.lastDashTargetId = lastHitId;
+    } else if (assist) {
+      this.lastDashTargetId = assist.id;
+    }
+
     if (dashHits > 0) {
       if (window.AudioEngine && typeof AudioEngine.playSfx === 'function') AudioEngine.playSfx(hasPhaseBlade ? 'beat_crit' : 'slash');
       this.triggerHitStop(3);
@@ -445,6 +677,7 @@ const Combat = {
         window.camera.triggerPunch(dx, dy, 6, 0.03);
       }
       this.addStylePoints(14 * dashHits, dashHits);
+      this.addUltCharge(4.6 * Math.min(3, dashHits), 'dash', dashHits);
       this.meleeSlashes.push({
         x: p.x + p.width / 2, y: p.y + p.height / 2,
         originX: p.x + p.width / 2 - dx * 55, originY: p.y + p.height / 2 - dy * 55,
@@ -461,12 +694,33 @@ const Combat = {
       }
     }
 
+    // Multi-Target Zip-Chain Refund (up to 3 chained dashes on hit or Perfect Phase)
+    if (dashHits > 0 || perfectPhase) {
+      if (this.dashChainCount < 3) {
+        this.dashChainCount++;
+        this.dashChainWindowUntil = now + 1350;
+        this.dashCooldown = now + 190;
+        if (this.dashChainCount >= 2) {
+          this.spawnDamageNumber(p.x + p.width / 2, p.y - 34, `⚡ ZIP CHAIN x${this.dashChainCount}!`, '#c084fc', true);
+        }
+      } else {
+        this.dashChainCount = 0;
+        this.dashChainWindowUntil = 0;
+        this.lastDashTargetId = null;
+      }
+    } else {
+      this.dashChainCount = 0;
+      this.dashChainWindowUntil = 0;
+      this.lastDashTargetId = null;
+    }
+
     this.spawnHitSparks(p.x + p.width / 2, p.y + p.height / 2, palette.primary, 10, Math.atan2(-dy, -dx));
 
     if (perfectPhase) {
       p.hp = Math.min(p.maxHp, p.hp + 8);
       if (typeof Entities.updatePlayerHealthUI === 'function') Entities.updatePlayerHealthUI();
       this.addStylePoints(18, 1);
+      this.addUltCharge(6.5, 'dash', 1);
       this.triggerHitStop(4);
       this.triggerSlowMo(12);
       if (window.camera && typeof window.camera.triggerPunch === 'function') {
@@ -474,6 +728,136 @@ const Combat = {
       }
       if (window.AudioEngine && typeof AudioEngine.playSfx === 'function') AudioEngine.playSfx('beat_crit');
       this.spawnDamageNumber(p.x + p.width / 2, p.y - 18, "⚡ PERFECT PHASE +8 HP", '#00f0ff', true);
+    }
+  },
+
+  // =========================================================================
+  // ULTIMATE MOVE: ASTRAL ECLIPSE (COMIC CUTSCENE + PURPLE METEOR SHOWER)
+  // =========================================================================
+  triggerUltimate() {
+    if (!window.Entities || !Entities.player) return false;
+    if (this.ultCutsceneTimer > 0 || this.ultStormTimer > 0 || (this.ultMeteors && this.ultMeteors.length > 0)) {
+      return false;
+    }
+    if (this.ultCharge < this.ULT_MAX) {
+      if (window.State && typeof State.showToast === 'function') {
+        State.showToast(`☄️ ULT CHARGING: ${Math.floor(this.ultCharge)}%`);
+      }
+      return false;
+    }
+
+    const p = Entities.player;
+    this.ultCharge = 0;
+    this.ultReadyNotified = false;
+    this.syncUltDomButton();
+    this.cancelHeldInputs();
+
+    const skinId = (window.State && State.userProfile && State.userProfile.activeSkin) ? State.userProfile.activeSkin : 'enforcer';
+    const skin = (window.State && State.SKINS_DATA)
+      ? (State.SKINS_DATA.find(s => s.id === skinId) || State.SKINS_DATA[0])
+      : null;
+    this.ultSkinSnapshot = skin
+      ? {
+          id: skin.id || 'enforcer',
+          name: skin.name || 'OPERATIVE',
+          rarity: skin.rarity || 'common',
+          coat: skin.coat || '#090b10',
+          trim: skin.trim || '#a855f7',
+          visor: skin.visor || '#c084fc',
+          pants: skin.pants || '#06080c'
+        }
+      : {
+          id: 'enforcer',
+          name: 'OPERATIVE',
+          rarity: 'common',
+          coat: '#090b10',
+          trim: '#a855f7',
+          visor: '#c084fc',
+          pants: '#06080c'
+        };
+
+    p.iFrames = Math.max(p.iFrames || 0, 95);
+    this.ultCutsceneTimer = this.ultCutsceneMax;
+    this.ultStormTimer = 0;
+    this.ultMeteors = [];
+    this.ultMeteorQueue = [];
+    this.ultHitCounts = {};
+    this.ultNextSpawnDelay = 0;
+
+    // Queue 14 meteors prioritizing visible boss/mid enemies + arena scatter
+    const activeDim = window.State ? State.currentDimension : 'underground';
+    const px = p.x + (p.width || 26) / 2;
+    const py = p.y + (p.height || 38) / 2;
+    const priorityTargets = [];
+
+    if ((activeDim === 'wasteland' || activeDim === 'horizon') && Entities.hostileNpcs) {
+      const alive = [];
+      for (let i = 0; i < Entities.hostileNpcs.length; i++) {
+        const n = Entities.hostileNpcs[i];
+        if (!n.alive || (n.dim || 'wasteland') !== activeDim) continue;
+        const dist = Math.hypot((n.x + n.width / 2) - px, (n.y + n.height / 2) - py);
+        if (dist <= 560) {
+          alive.push({
+            id: n.id,
+            x: n.x + n.width / 2,
+            y: n.y + n.height / 2,
+            prio: n.tier === 'boss' ? 3 : (n.tier === 'mid' ? 2 : 1),
+            dist
+          });
+        }
+      }
+      alive.sort((a, b) => (b.prio - a.prio) || (a.dist - b.dist));
+      for (let i = 0; i < alive.length; i++) priorityTargets.push(alive[i]);
+    } else if (activeDim === 'underground' && Entities.trainingDummies) {
+      for (let i = 0; i < Entities.trainingDummies.length; i++) {
+        const d = Entities.trainingDummies[i];
+        if (Math.hypot((d.x + d.width / 2) - px, (d.y + d.height / 2) - py) <= 560) {
+          priorityTargets.push({ id: d.id, x: d.x + d.width / 2, y: d.y + d.height / 2, isDummy: true });
+        }
+      }
+    }
+
+    const totalMeteors = 14;
+    for (let i = 0; i < totalMeteors; i++) {
+      if (priorityTargets.length > 0 && i < 10) {
+        const t = priorityTargets[i % priorityTargets.length];
+        this.ultMeteorQueue.push({
+          targetId: t.id,
+          isDummy: !!t.isDummy,
+          x: t.x + (Math.random() - 0.5) * 36,
+          y: t.y + (Math.random() - 0.5) * 36
+        });
+      } else {
+        const ang = (i / totalMeteors) * Math.PI * 2 + Math.random() * 0.6;
+        const rad = 70 + Math.random() * 210;
+        this.ultMeteorQueue.push({
+          targetId: null,
+          isDummy: false,
+          x: px + Math.cos(ang) * rad,
+          y: py + Math.sin(ang) * rad * 0.72
+        });
+      }
+    }
+
+    if (window.AudioEngine && typeof AudioEngine.playUltSfx === 'function') {
+      AudioEngine.playUltSfx('activate');
+    }
+    this.addStylePoints(35, 1);
+    return true;
+  },
+
+  updateUltCutscene() {
+    if (this.ultCutsceneTimer <= 0) return;
+    this.ultCutsceneTimer--;
+    if (this.ultCutsceneTimer <= 0) {
+      this.ultStormTimer = 105;
+      this.ultNextSpawnDelay = 1;
+      if (window.State && typeof State.triggerScreenShake === 'function') {
+        State.triggerScreenShake(14, 24);
+      }
+      if (window.camera && typeof window.camera.triggerPunch === 'function') {
+        window.camera.triggerPunch(0, -1, 9, 0.055);
+      }
     }
   },
 
@@ -671,6 +1055,7 @@ const Combat = {
         window.camera.triggerPunch(0, 0, 6, 0.035);
       }
       this.addStylePoints(14 * deflectedCount, deflectedCount);
+      this.addUltCharge(5.5 * deflectedCount, 'parry', deflectedCount);
       if (window.Entities && Entities.player) {
         this.spawnDamageNumber(Entities.player.x + 13, Entities.player.y - 18, `⚔️ PARRY x${deflectedCount}!`, '#00f0ff', true);
       }
@@ -692,6 +1077,7 @@ const Combat = {
     }
     this.triggerHitStop(4);
     this.addStylePoints(16, 1);
+    this.addUltCharge(6.5, 'parry', 1);
     this.spawnHitSparks(npc.x + npc.width / 2, npc.y + npc.height / 2, '#00f0ff', 14);
     this.spawnDamageNumber(npc.x + npc.width / 2, npc.y - 22, '⚔️ CLASH PARRY!', '#00f0ff', true);
     return true;
@@ -871,6 +1257,7 @@ const Combat = {
         window.camera.triggerPunch(0, 0, 10, 0.065);
       }
       this.addStylePoints(22, 2);
+      this.addUltCharge(8.0, 'melee', 2);
     }
 
     if (window.State && State.currentDimension === 'underground' && Entities.trainingDummies) {
@@ -948,6 +1335,7 @@ const Combat = {
 
     if (hitCount > 0) {
       this.addStylePoints((isCharged ? 12 : 8) * hitCount, hitCount);
+      this.addUltCharge((isHeavy ? 4.8 : 3.4) * Math.min(3, hitCount), 'melee', hitCount);
       if (hitStopOverride > 0) this.triggerHitStop(hitStopOverride);
       else if (isHeavy) this.triggerHitStop(3);
       if (window.camera && typeof window.camera.triggerPunch === 'function' && (kickMag > 0 || zoomAdd > 0)) {
@@ -1145,6 +1533,7 @@ const Combat = {
               npc.hitFlash = 4;
               this.spawnHitSparks(p.x, p.y, p.color || '#00f0ff', p.isCharged ? 16 : 9, boltAng);
               this.addStylePoints(p.isCharged ? 14 : (p.isDeflected ? 18 : 6), 1);
+              this.addUltCharge(p.isCharged ? 5.0 : (p.isDeflected ? 5.5 : 2.2), p.isDeflected ? 'parry' : 'projectile', 1);
               Entities.damageNpc(npc, p.damage, boltAng, p.isCharged ? 1.9 : (p.isDeflected ? 1.6 : 0.75));
               this.spawnDamageNumber(npc.x + npc.width / 2, npc.y - 10, p.damage, p.isCharged ? '#00f0ff' : '#facc15', p.isCharged || p.isDeflected, p.isBeatSync);
               hit = true; break;
@@ -1161,6 +1550,7 @@ const Combat = {
             this.spawnHitSparks(p.x, p.y, p.color || '#00f0ff', 10, Math.atan2(p.vy, p.vx));
             this.spawnDebris(p.x, p.y, p.color || '#00f0ff', p.isCharged ? 7 : 3, Math.atan2(p.vy, p.vx));
             this.addStylePoints(6, 1);
+            this.addUltCharge((p.isCharged ? 5.0 : (p.isDeflected ? 5.5 : 2.2)) * 0.6, p.isDeflected ? 'parry' : 'projectile', 1);
             if (window.AudioEngine && typeof AudioEngine.playImpactSfx === 'function') AudioEngine.playImpactSfx(p.isCharged ? 'heavy' : 'light');
             this.spawnDamageNumber(dummy.x + dummy.width / 2, dummy.y - 10, p.damage, p.isCharged ? '#00f0ff' : '#facc15', p.isCharged, p.isBeatSync);
             hit = true; break;
@@ -1372,6 +1762,111 @@ const Combat = {
     for (let i = this.groundDecals.length - 1; i >= 0; i--) {
       this.groundDecals[i].life--;
       if (this.groundDecals[i].life <= 0) this.groundDecals.splice(i, 1);
+    }
+
+    // Astral Eclipse Meteor Storm Spawning & Impacts
+    if (this.ultStormTimer > 0) {
+      this.ultStormTimer--;
+      if (this.ultNextSpawnDelay > 0) {
+        this.ultNextSpawnDelay--;
+      } else if (this.ultMeteorQueue.length > 0 && this.ultMeteors.length < 6) {
+        const spec = this.ultMeteorQueue.shift();
+        let tx = spec.x;
+        let ty = spec.y;
+        const activeDim = window.State ? State.currentDimension : 'underground';
+        if (spec.targetId !== null && window.Entities) {
+          if (spec.isDummy && Entities.trainingDummies) {
+            const d = Entities.trainingDummies.find(dm => dm.id === spec.targetId);
+            if (d) { tx = d.x + d.width / 2 + (Math.random() - 0.5) * 36; ty = d.y + d.height / 2 + (Math.random() - 0.5) * 36; }
+          } else if (Entities.hostileNpcs) {
+            const n = Entities.hostileNpcs.find(npc => npc.id === spec.targetId && npc.alive && (npc.dim || 'wasteland') === activeDim);
+            if (n) { tx = n.x + n.width / 2 + (Math.random() - 0.5) * 36; ty = n.y + n.height / 2 + (Math.random() - 0.5) * 36; }
+          }
+        }
+        this.ultMeteors.push({
+          x: tx + 210,
+          y: ty - 420,
+          tx, ty,
+          vx: -10.5,
+          vy: 21.0,
+          life: 20,
+          maxLife: 20,
+          radius: 18 + Math.random() * 6
+        });
+        this.ultNextSpawnDelay = 5;
+      }
+    }
+
+    if (this.ultMeteors && this.ultMeteors.length > 0) {
+      const lvlMult = this.getPlayerLevelDamageMult();
+      const isHyper = !!(window.State && State.userProfile && State.userProfile.hyperchargeTimer > 0);
+      const baseDmg = 165 * lvlMult * (isHyper ? 1.35 : 1.0);
+      const impactDim = window.State ? State.currentDimension : 'underground';
+
+      for (let i = this.ultMeteors.length - 1; i >= 0; i--) {
+        const m = this.ultMeteors[i];
+        m.x += m.vx;
+        m.y += m.vy;
+        m.life--;
+
+        if (m.life <= 0) {
+          if (window.AudioEngine && typeof AudioEngine.playUltSfx === 'function') {
+            AudioEngine.playUltSfx('meteor_hit');
+          }
+          if (window.camera && typeof window.camera.triggerPunch === 'function') {
+            window.camera.triggerPunch(-0.5, 1, 5.5, 0.025);
+          }
+          if (window.State && typeof State.triggerScreenShake === 'function') {
+            State.triggerScreenShake(9, 14);
+          }
+          this.spawnGroundDecal(m.tx, m.ty, 'crater', '#a855f7', 42);
+          this.spawnDebris(m.tx, m.ty, '#c084fc', 4);
+          this.spawnHitSparks(m.tx, m.ty, '#e879f9', 6);
+          this.explosions.push({
+            x: m.tx, y: m.ty, radius: 14, maxRadius: 135,
+            color: '#a855f7', secondaryColor: '#e879f9',
+            isSubWaveform: true, life: 22, maxLife: 22
+          });
+
+          if (isCombatDim && window.Entities && Entities.hostileNpcs) {
+            for (let j = 0; j < Entities.hostileNpcs.length; j++) {
+              const n = Entities.hostileNpcs[j];
+              if (!n.alive || (n.dim || 'wasteland') !== impactDim) continue;
+              const cx = n.x + n.width / 2;
+              const cy = n.y + n.height / 2;
+              if (Math.hypot(cx - m.tx, cy - m.ty) <= 135) {
+                const hitsSoFar = this.ultHitCounts[n.id] || 0;
+                const scale = (n.tier === 'boss') ? Math.pow(0.62, hitsSoFar) : 1.0;
+                this.ultHitCounts[n.id] = hitsSoFar + 1;
+                const dmg = Math.max(1, Math.round(baseDmg * scale));
+                if (typeof n.maxPoise !== 'number' || n.maxPoise <= 0) {
+                  n.maxPoise = n.tier === 'boss' ? 340 : (n.tier === 'mid' ? 125 : 55);
+                }
+                n.poise = (n.poise === undefined ? n.maxPoise : n.poise) - 35;
+                n.hitFlash = 5;
+                const blastAng = Math.atan2(cy - m.ty, cx - m.tx);
+                Entities.damageNpc(n, dmg, blastAng, 2.35);
+                this.spawnDamageNumber(cx, n.y - 14, `☄️${dmg}`, '#e879f9', true);
+              }
+            }
+          } else if (impactDim === 'underground' && window.Entities && Entities.trainingDummies) {
+            for (let j = 0; j < Entities.trainingDummies.length; j++) {
+              const d = Entities.trainingDummies[j];
+              const cx = d.x + d.width / 2;
+              const cy = d.y + d.height / 2;
+              if (Math.hypot(cx - m.tx, cy - m.ty) <= 135) {
+                const dmg = Math.round(baseDmg);
+                d.hitFlash = 5;
+                d.hitSquash = 1.0;
+                this.spawnDamageNumber(cx, d.y - 14, `☄️${dmg}`, '#e879f9', true);
+              }
+            }
+          }
+
+          this.checkDestructibleDoors(m.tx, m.ty, 135, Math.round(baseDmg), true);
+          this.ultMeteors.splice(i, 1);
+        }
+      }
     }
   },
 

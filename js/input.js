@@ -69,6 +69,9 @@ const Input = {
         if ((code === 'Space' || key === ' ') && !e.repeat) {
           if (window.Combat && typeof Combat.triggerDash === 'function') Combat.triggerDash();
         }
+        if ((code === 'KeyU' || code === 'KeyL' || key === 'u' || key === 'l') && !e.repeat) {
+          if (window.Combat && typeof Combat.triggerUltimate === 'function') Combat.triggerUltimate();
+        }
         if ((code === 'KeyE' || key === 'e') && !e.repeat) this.triggerInteraction();
         if ((code === 'KeyQ' || key === 'q') && !e.repeat && window.State && typeof State.useAmberVial === 'function') {
           State.useAmberVial();
@@ -235,7 +238,18 @@ const Input = {
     const bAction = document.getElementById('btnAction');
     const bVial = document.getElementById('btnVial');
     const bDash = document.getElementById('btnDash');
+    const bUlt = document.getElementById('btnUlt');
     const promptBanner = document.getElementById('interactionPrompt');
+
+    if (bUlt) {
+      bUlt.addEventListener('touchstart', (e) => {
+        e.preventDefault();
+        if (window.Combat && typeof Combat.triggerUltimate === 'function') Combat.triggerUltimate();
+      }, { passive: false });
+      bUlt.addEventListener('click', () => {
+        if (window.Combat && typeof Combat.triggerUltimate === 'function') Combat.triggerUltimate();
+      });
+    }
 
     if (bDash) {
       bDash.addEventListener('touchstart', (e) => {
