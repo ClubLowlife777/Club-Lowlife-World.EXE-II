@@ -413,7 +413,13 @@ const LowlifeDaw = {
     if (!bar) return;
     bar.innerHTML = tabs.map(t => {
       const on = t.id === this.activeTab;
-      return `<button onclick="LowlifeDaw.setTab('${t.id}')" class="flex-1 py-1.5 px-1 rounded font-cyber font-bold text-[9.5px] sm:text-[11px] transition active:scale-95 ${on ? 'bg-lime-400 text-black shadow-[0_0_12px_rgba(163,230,53,0.45)]' : 'bg-neutral-900 text-neutral-300 border border-neutral-800 hover:bg-neutral-800'}">${t.label}</button>`;
+      const cls = on
+        ? 'bg-lime-400 text-black shadow-[0_0_12px_rgba(163,230,53,0.45)]'
+        : 'bg-neutral-900 text-neutral-300 border border-neutral-800 hover:bg-neutral-800';
+      return `<button onclick="LowlifeDaw.setTab('${t.id}')"
+        class="flex-1 py-1.5 px-1 rounded font-cyber font-bold text-[9.5px] sm:text-[11px] transition active:scale-95 ${cls}">
+        ${t.label}
+      </button>`;
     }).join('');
   },
 
@@ -657,7 +663,15 @@ const LowlifeDaw = {
 
     const chPills = p.channels.map((c, idx) => {
       const on = idx === this.selectedChannel;
-      return `<button onclick="LowlifeDaw.selectedChannel=${idx};DawEngine.audition(${idx});LowlifeDaw.renderActiveTab();" class="px-2 py-1 rounded font-cyber font-bold text-[9px] shrink-0 active:scale-95 transition" style="${on ? `background:${c.color};color:#05080f;` : `background:#111622;color:${c.color};border:1px solid ${c.color}44;`}">${this.escapeHtml(c.name)}</button>`;
+      const style = on
+        ? `background:${c.color};color:#05080f;`
+        : `background:#111622;color:${c.color};border:1px solid ${c.color}44;`;
+      return `<button
+        onclick="LowlifeDaw.selectedChannel=${idx};DawEngine.audition(${idx});LowlifeDaw.renderActiveTab();"
+        class="px-2 py-1 rounded font-cyber font-bold text-[9px] shrink-0 active:scale-95 transition"
+        style="${style}">
+        ${this.escapeHtml(c.name)}
+      </button>`;
     }).join('');
 
     const scaleKey = this.pianoScaleLock ? p.scale : 'chromatic';

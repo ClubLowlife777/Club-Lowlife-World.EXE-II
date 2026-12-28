@@ -946,11 +946,41 @@ const QuestSystem = {
       const dimBadge = q.dim === 'horizon' ? 'NIRVANA' : q.dim.toUpperCase();
       let btnHtml = '';
       if (st === 'ready') {
-        btnHtml = `<div class="flex gap-1 shrink-0"><button onclick="QuestSystem.claimQuest('${q.id}');QuestSystem.renderQuestLog('${filter}');" class="px-2.5 py-1 rounded bg-amber-400 text-black font-cyber font-bold text-[9.5px] animate-pulse">CLAIM!</button></div>`;
+        btnHtml = `
+          <div class="flex gap-1 shrink-0">
+            <button onclick="QuestSystem.claimQuest('${q.id}');QuestSystem.renderQuestLog('${filter}');"
+              class="px-2.5 py-1 rounded bg-amber-400 text-black font-cyber font-bold text-[9.5px] animate-pulse">
+              CLAIM!
+            </button>
+          </div>`;
       } else if (st === 'active') {
-        btnHtml = `<div class="flex items-center gap-1 shrink-0"><button onclick="QuestSystem.setTrackedQuest('${q.id}');QuestSystem.renderQuestLog('${filter}');" class="px-1.5 py-1 rounded font-cyber font-bold text-[8.5px] ${isTracked ? 'bg-lime-400 text-black' : 'bg-neutral-800 text-lime-300'}">${isTracked ? 'GPS ON' : '🎯'}</button><button onclick="QuestSystem.warpToQuest('${q.id}')" class="px-1.5 py-1 rounded bg-purple-600/80 text-white font-cyber font-bold text-[8.5px]">🚐 GO</button><span class="px-1.5 py-1 rounded bg-cyan-950 border border-cyan-500/40 text-cyan-300 font-mono text-[9px]">${prog}/${q.target}</span></div>`;
+        const trackCls = isTracked ? 'bg-lime-400 text-black' : 'bg-neutral-800 text-lime-300';
+        btnHtml = `
+          <div class="flex items-center gap-1 shrink-0">
+            <button onclick="QuestSystem.setTrackedQuest('${q.id}');QuestSystem.renderQuestLog('${filter}');"
+              class="px-1.5 py-1 rounded font-cyber font-bold text-[8.5px] ${trackCls}">
+              ${isTracked ? 'GPS ON' : '🎯'}
+            </button>
+            <button onclick="QuestSystem.warpToQuest('${q.id}')"
+              class="px-1.5 py-1 rounded bg-purple-600/80 text-white font-cyber font-bold text-[8.5px]">
+              🚐 GO
+            </button>
+            <span class="px-1.5 py-1 rounded bg-cyan-950 border border-cyan-500/40 text-cyan-300 font-mono text-[9px]">
+              ${prog}/${q.target}
+            </span>
+          </div>`;
       } else if (st === 'available') {
-        btnHtml = `<div class="flex items-center gap-1 shrink-0"><button onclick="QuestSystem.warpToQuest('${q.id}')" class="px-1.5 py-1 rounded bg-neutral-800 text-purple-300 font-cyber font-bold text-[8.5px]">🚐</button><button onclick="QuestSystem.acceptQuest('${q.id}');QuestSystem.renderQuestLog('${filter}');" class="px-2 py-1 rounded bg-purple-600 text-white font-cyber font-bold text-[9.5px]">ACCEPT</button></div>`;
+        btnHtml = `
+          <div class="flex items-center gap-1 shrink-0">
+            <button onclick="QuestSystem.warpToQuest('${q.id}')"
+              class="px-1.5 py-1 rounded bg-neutral-800 text-purple-300 font-cyber font-bold text-[8.5px]">
+              🚐
+            </button>
+            <button onclick="QuestSystem.acceptQuest('${q.id}');QuestSystem.renderQuestLog('${filter}');"
+              class="px-2 py-1 rounded bg-purple-600 text-white font-cyber font-bold text-[9.5px]">
+              ACCEPT
+            </button>
+          </div>`;
       } else {
         btnHtml = `<span class="text-emerald-400 font-cyber font-bold text-[9.5px] shrink-0">DONE ✓</span>`;
       }
