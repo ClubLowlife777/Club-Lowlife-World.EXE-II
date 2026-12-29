@@ -180,7 +180,10 @@ function drawWorldPropsAndNpcs(dim) {
   }
 
   // Live Enemy Wind-Up Ground Telegraphs (Underneath Characters)
-  if ((dim === 'wasteland' || dim === 'horizon') && typeof Entities !== 'undefined' && Entities.hostileNpcs) {
+  const isCombatDim = window.Dimensions && typeof Dimensions.isCombatDimension === 'function'
+    ? Dimensions.isCombatDimension(dim)
+    : false;
+  if (isCombatDim && typeof Entities !== 'undefined' && Entities.hostileNpcs) {
     Entities.hostileNpcs.forEach(n => {
       if (!n.alive || (n.dim || 'wasteland') !== dim || !(n.windupTimer > 0) || !(n.windupMax > 0)) return;
       if (!isRectInView(n.x - 180, n.y - 180, 360, 360, 40)) return;
@@ -321,8 +324,8 @@ function drawWorldPropsAndNpcs(dim) {
     });
   }
 
-  // Wasteland & Horizon Enemies (Strictly Viewport-Culled)
-  if ((dim === 'wasteland' || dim === 'horizon') && typeof Entities !== 'undefined' && Entities.hostileNpcs) {
+  // Active Enemies (Strictly Viewport-Culled)
+  if (isCombatDim && typeof Entities !== 'undefined' && Entities.hostileNpcs) {
     Entities.hostileNpcs.forEach(n => {
       if (!n.alive || (n.dim || 'wasteland') !== dim) return;
       if (!isRectInView(n.x - 60, n.y - 60, (n.width || 30) + 120, (n.height || 40) + 120, 40)) return;
@@ -471,10 +474,23 @@ function drawWorldPropsAndNpcs(dim) {
         ctx.strokeStyle = '#00f0ff';
         ctx.lineWidth = 1;
         ctx.strokeRect(p.x - 7, floatY - 5, 14, 10);
-      } else {
+      } else if (p.type === 'coin') {
         ctx.fillStyle = '#facc15';
         ctx.beginPath();
         ctx.arc(p.x, floatY, p.radius, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        const pDef = (window.WorldItems && WorldItems.PICKUP_TYPES && WorldItems.PICKUP_TYPES[p.type]) || null;
+        const outerCol = (pDef && pDef.color) || p.color || '#00f0ff';
+        const innerCol = (pDef && pDef.accentColor) || '#ffffff';
+        const rad = p.radius || (pDef && pDef.radius) || 7;
+        ctx.fillStyle = outerCol;
+        ctx.beginPath();
+        ctx.arc(p.x, floatY, rad, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = innerCol;
+        ctx.beginPath();
+        ctx.arc(p.x, floatY, Math.max(2.5, rad * 0.45), 0, Math.PI * 2);
         ctx.fill();
       }
     }

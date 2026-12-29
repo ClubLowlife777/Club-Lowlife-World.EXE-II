@@ -327,6 +327,7 @@ function drawUnderground() {
 
   if (typeof Entities !== 'undefined' && Entities.trainingDummies) {
     Entities.trainingDummies.forEach(td => {
+      if ((td.dim || 'underground') !== 'underground') return;
       ctx.save();
       const isFlashing = td.hitFlash > 0;
       const cx = td.x + td.width / 2;
@@ -1227,3 +1228,64 @@ function drawConnerCadeBonfire() {
 
   ctx.restore();
 }
+
+// Generic renderer for custom areas registered via Dimensions.registerArea()
+function drawGenericCustomArea(dim) {
+  const cfg = (window.State && State.DIMENSIONS && State.DIMENSIONS[dim]) ? State.DIMENSIONS[dim] : { width: 2400, height: 1600 };
+  ctx.strokeStyle = 'rgba(0, 240, 255, 0.12)';
+  ctx.lineWidth = 1;
+  const gStartX = Math.max(0, Math.floor(camera.x / 80) * 80);
+  const gEndX = Math.min(cfg.width, Math.ceil((camera.x + camera.width) / 80) * 80);
+  const gStartY = Math.max(0, Math.floor(camera.y / 80) * 80);
+  const gEndY = Math.min(cfg.height, Math.ceil((camera.y + camera.height) / 80) * 80);
+  ctx.beginPath();
+  for (let x = gStartX; x <= gEndX; x += 80) { ctx.moveTo(x, gStartY); ctx.lineTo(x, gEndY); }
+  for (let y = gStartY; y <= gEndY; y += 80) { ctx.moveTo(gStartX, y); ctx.lineTo(gEndX, y); }
+  ctx.stroke();
+
+  if (typeof Dimensions !== 'undefined') {
+    const hazards = typeof Dimensions.getActiveHazards === 'function' ? Dimensions.getActiveHazards(dim) : [];
+    for (let i = 0; i < hazards.length; i++) {
+      const h = hazards[i];
+      if (!isRectInView(h.x, h.y, h.width, h.height, 20)) continue;
+      ctx.fillStyle = h.color || 'rgba(132, 204, 22, 0.35)';
+      ctx.fillRect(h.x, h.y, h.width, h.height);
+    }
+    const obs = typeof Dimensions.getActiveObstacles === 'function' ? Dimensions.getActiveObstacles(dim) : [];
+    for (let i = 0; i < obs.length; i++) {
+      drawExtrudedObstacle(obs[i], dim);
+    }
+    const doors = typeof Dimensions.getActiveDestructibleDoors === 'function' ? Dimensions.getActiveDestructibleDoors(dim) : [];
+    for (let i = 0; i < doors.length; i++) {
+      const d = doors[i];
+      if (!d.shattered && isRectInView(d.x, d.y, d.width, d.height, 20)) {
+        ctx.fillStyle = '#334155';
+        ctx.fillRect(d.x, d.y, d.width, d.height);
+        ctx.strokeStyle = '#f97316';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(d.x, d.y, d.width, d.height);
+      }
+    }
+    const chests = typeof Dimensions.getActiveChests === 'function' ? Dimensions.getActiveChests(dim) : [];
+    for (let i = 0; i < chests.length; i++) {
+      drawExtrudedChest(chests[i], dim);
+    }
+  }
+
+  if (typeof Entities !== 'undefined' && Entities.trainingDummies) {
+    for (let i = 0; i < Entities.trainingDummies.length; i++) {
+      const td = Entities.trainingDummies[i];
+      if ((td.dim || 'underground') !== dim || !isRectInView(td.x - 16, td.y - 16, 60, 80, 20)) continue;
+      drawPixelCharacter(td.x, td.y, td.coat, td.visor, td.pants, 'down', false, 0, 1.0, false, null);
+    }
+  }
+
+  drawPortalsAndEntities(dim);
+}
+
+window.DIMENSION_RENDERERS = Object.assign({
+  underground: drawUnderground,
+  retrocade: drawRetrocade,
+  wasteland: drawWasteland,
+  horizon: drawHorizon
+}, window.DIMENSION_RENDERERS || {});

@@ -15,11 +15,11 @@
   <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
   
   <!-- Modular CSS Suite -->
-  <link rel="stylesheet" href="css/_variables.css?v=7">
-  <link rel="stylesheet" href="css/_crt.css?v=7">
-  <link rel="stylesheet" href="css/_hud.css?v=7">
-  <link rel="stylesheet" href="css/_modals.css?v=7">
-  <link rel="stylesheet" href="css/daw.css?v=7">
+  <link rel="stylesheet" href="css/_variables.css?v=8">
+  <link rel="stylesheet" href="css/_crt.css?v=8">
+  <link rel="stylesheet" href="css/_hud.css?v=8">
+  <link rel="stylesheet" href="css/_modals.css?v=8">
+  <link rel="stylesheet" href="css/daw.css?v=8">
 </head>
 <body class="h-[100dvh] w-screen overflow-hidden bg-[#101624] text-white antialiased flex flex-col justify-between">
   <div id="crtOverlay" class="crt-overlay pointer-events-none"></div>
@@ -48,32 +48,25 @@
         <select id="trackVersionSelect" onchange="if(window.AudioEngine && typeof AudioEngine.setTrackBgm === 'function') AudioEngine.setTrackBgm(this.value);" class="bg-transparent text-[9px] sm:text-[10px] text-[#00f0ff] rounded px-0.5 py-0.5 font-mono focus:outline-none max-w-[92px] sm:max-w-[165px]">
           <optgroup label="── DANCING ──">
             <option value="dancing_master">DANCING (8-Bit Master)</option>
-            <option value="dancing_nes">DANCING (NES Version)</option>
             <option value="dancing_synth">DANCING (Pure Synth)</option>
           </optgroup>
           <optgroup label="── 777 HIGHS ──">
             <option value="t777_master">777 (8-Bit Master)</option>
-            <option value="t777_nes">777 (NES Version)</option>
           </optgroup>
           <optgroup label="── MARTIAN UNIV ──">
             <option value="martian_master">MARTIAN UNIV (8-Bit)</option>
-            <option value="martian_nes">MARTIAN UNIV (NES)</option>
           </optgroup>
           <optgroup label="── HOLD ME DOWN ──">
             <option value="hold_master">HOLD ME DOWN (8-Bit)</option>
-            <option value="hold_nes">HOLD ME DOWN (NES)</option>
           </optgroup>
           <optgroup label="── MOBB ──">
             <option value="mobb_master">MOBB (8-Bit Master)</option>
-            <option value="mobb_nes">MOBB (NES Version)</option>
           </optgroup>
           <optgroup label="── GALAGA ──">
             <option value="galaga_master">GALAGA (8-Bit Master)</option>
-            <option value="galaga_nes">GALAGA (NES Version)</option>
           </optgroup>
           <optgroup label="── GEEKED ──">
             <option value="geeked_master">GEEKED (8-Bit Master)</option>
-            <option value="geeked_nes">GEEKED (NES Version)</option>
           </optgroup>
         </select>
       </div>
@@ -841,30 +834,36 @@
   </div>
 
   <!-- CORE SCRIPTS SEQUENTIAL LOADER -->
-  <script src="js/data/catalogs.js?v=7"></script>
-  <script src="js/state.js?v=7"></script>
-  <script src="js/audio.js?v=7"></script>
-  <script src="js/world/dimensions.js?v=7"></script>
-  <script src="js/world/combat.js?v=7"></script>
-  <script src="js/world/entities.js?v=7"></script>
-  <script src="js/input.js?v=7"></script>
-  <script src="js/arcade/voidInvaders.js?v=7"></script>
-  <script src="js/arcade/gridRunner.js?v=7"></script>
-  <script src="js/arcade/lowlifeLeap.js?v=7"></script>
-  <script src="js/arcade/rhythmFloor.js?v=7"></script>
-  <script src="js/arcade/casino.js?v=7"></script>
-  <script src="js/world/quests.js?v=7"></script>
-  <script src="js/studio/dawEngine.js?v=7"></script>
-  <script src="js/studio/lowlifeDaw.js?v=7"></script>
-  <script src="js/studio/djDeck.js?v=7"></script>
-  <script src="js/render/viewport.js?v=7"></script>
-  <script src="js/render/sprites.js?v=7"></script>
-  <script src="js/render/lighting.js?v=7"></script>
-  <script src="js/render/hud.js?v=7"></script>
-  <script src="js/render/entitiesRender.js?v=7"></script>
-  <script src="js/render/dimensionsRender.js?v=7"></script>
-  <script src="js/main.js?v=7"></script>
-  <script src="js/ui/modals.js?v=7"></script>
+  <script src="js/data/catalogs.js?v=8"></script>
+  <script src="js/data/worldAreas.js?v=8"></script>
+  <script src="js/data/worldEntitiesData.js?v=8"></script>
+  <script src="js/data/questsCatalog.js?v=8"></script>
+  <script src="js/state.js?v=8"></script>
+  <script src="js/audio.js?v=10"></script>
+  <script src="js/world/items.js?v=8"></script>
+  <script src="js/world/dimensions.js?v=8"></script>
+  <script src="js/world/combat.js?v=8"></script>
+  <script src="js/world/combatVfx.js?v=8"></script>
+  <script src="js/world/combatAbilities.js?v=8"></script>
+  <script src="js/world/entities.js?v=8"></script>
+  <script src="js/input.js?v=8"></script>
+  <script src="js/arcade/voidInvaders.js?v=8"></script>
+  <script src="js/arcade/gridRunner.js?v=8"></script>
+  <script src="js/arcade/lowlifeLeap.js?v=8"></script>
+  <script src="js/arcade/rhythmFloor.js?v=10"></script>
+  <script src="js/arcade/casino.js?v=8"></script>
+  <script src="js/world/quests.js?v=8"></script>
+  <script src="js/studio/dawEngine.js?v=8"></script>
+  <script src="js/studio/lowlifeDaw.js?v=8"></script>
+  <script src="js/studio/djDeck.js?v=8"></script>
+  <script src="js/render/viewport.js?v=8"></script>
+  <script src="js/render/sprites.js?v=8"></script>
+  <script src="js/render/lighting.js?v=8"></script>
+  <script src="js/render/hud.js?v=8"></script>
+  <script src="js/render/entitiesRender.js?v=8"></script>
+  <script src="js/render/dimensionsRender.js?v=8"></script>
+  <script src="js/main.js?v=8"></script>
+  <script src="js/ui/modals.js?v=10"></script>
 
 </body>
 </html>

@@ -1,8 +1,11 @@
 /**
  * CLUB LOWLIFE // ENTITY MANAGEMENT, ESCALATING WORLD BOSSES & COMBAT AI
  * File: js/world/entities.js
- * Engine: Vanilla HTML5 Canvas / Decoupled Physics (Rev 5.20 - 6 Wasteland Bosses + Horizon Boss & High Density)
+ * Expansion API: Entities.registerBoss(tpl), registerEnemyArchetype(dim, tier, tpl),
+ *                registerFriendlyNpc(dim, npcDef), registerGarrisonSpot(dim, spot)
  */
+
+const _entData = (typeof window !== 'undefined' && window.WorldEntitiesData) ? window.WorldEntitiesData : {};
 
 const Entities = {
   player: {
@@ -17,101 +20,46 @@ const Entities = {
     danceTimer: 0, safeZoneRegenTimer: 0
   },
 
-  // Canonical World Boss Definitions for Initial Spawn & Timed Respawns
-  BOSS_TEMPLATES: {
-    boss_blade_zero: {
-      id: 'boss_blade_zero',
-      dim: 'wasteland',
-      baseName: 'HIGH EXECUTIONER "BLADE-ZERO"',
-      x: 3200, y: 4100, width: 42, height: 52,
-      baseHp: 1600, speed: 3.8,
-      coat: '#050507', visor: '#ff003c', pants: '#000000'
-    },
-    boss_chem_enforcer: {
-      id: 'boss_chem_enforcer',
-      dim: 'wasteland',
-      baseName: 'CHEM-ENFORCER UNIT 09',
-      x: 1400, y: 2200, width: 40, height: 50,
-      baseHp: 750, speed: 2.7,
-      coat: '#365314', visor: '#84cc16', pants: '#1a2e05'
-    },
-    boss_drone_queen: {
-      id: 'boss_drone_queen',
-      dim: 'wasteland',
-      baseName: 'THE HOLLOW DRONE QUEEN',
-      x: 4800, y: 800, width: 44, height: 48,
-      baseHp: 850, speed: 3.2,
-      coat: '#0c4a6e', visor: '#00f0ff', pants: '#082f49'
-    },
-    boss_furnace_warden: {
-      id: 'boss_furnace_warden',
-      dim: 'wasteland',
-      baseName: 'VULCAN-808 // FURNACE OVERLORD',
-      x: 950, y: 4020, width: 44, height: 52,
-      baseHp: 1150, speed: 3.1,
-      coat: '#431407', visor: '#f97316', pants: '#1c1917'
-    },
-    boss_drain_leviathan: {
-      id: 'boss_drain_leviathan',
-      dim: 'wasteland',
-      baseName: 'SUB-ZERO // THE DRAIN EXECUTIONER',
-      x: 2220, y: 4240, width: 42, height: 50,
-      baseHp: 1050, speed: 3.6,
-      coat: '#134e4a', visor: '#00f0ff', pants: '#042f2e'
-    },
-    boss_signal_archon: {
-      id: 'boss_signal_archon',
-      dim: 'wasteland',
-      baseName: 'ARCHON VEX // APEX SIGNAL SOVEREIGN',
-      x: 5550, y: 3800, width: 44, height: 54,
-      baseHp: 1450, speed: 3.5,
-      coat: '#090b10', visor: '#f43f5e', pants: '#1e1b4b'
-    },
-    boss_seraphim_echo: {
-      id: 'boss_seraphim_echo',
-      dim: 'horizon',
-      baseName: 'SERAPHIM ECHO // CATHEDRAL',
-      x: 920, y: 2720, width: 44, height: 54,
-      baseHp: 1350, speed: 3.3,
-      coat: '#db2777', visor: '#00f0ff', pants: '#701a75'
-    },
-    boss_chorus_valkyrie: {
-      id: 'boss_chorus_valkyrie',
-      dim: 'horizon',
-      baseName: 'CHORUS VALKYRIE // CONSERVATORY',
-      x: 950, y: 960, width: 44, height: 54,
-      baseHp: 1500, speed: 3.5,
-      coat: '#7c3aed', visor: '#facc15', pants: '#4c1d95'
-    },
-    boss_velvet_cherub: {
-      id: 'boss_velvet_cherub',
-      dim: 'horizon',
-      baseName: 'VELVET CHERUB // EUPHORIA',
-      x: 4440, y: 2720, width: 44, height: 54,
-      baseHp: 1650, speed: 3.6,
-      coat: '#ec4899', visor: '#fdf4ff', pants: '#831843'
-    },
-    boss_aether_oracle: {
-      id: 'boss_aether_oracle',
-      dim: 'horizon',
-      baseName: 'AETHER ORACLE // BASTION',
-      x: 4400, y: 960, width: 44, height: 54,
-      baseHp: 1850, speed: 3.4,
-      coat: '#6d28d9', visor: '#38bdf8', pants: '#2e1065'
-    },
-    boss_creator: {
-      id: 'boss_creator',
-      dim: 'horizon',
-      baseName: 'CREATOR',
-      x: 2675, y: 760, width: 52, height: 64,
-      baseHp: 1800, speed: 3.4,
-      coat: '#f8fafc', visor: '#ec4899', pants: '#4c1d95',
-      isMultiPhase: true,
-      maxPhases: 3
-    }
-  },
+  // Data-driven catalogs loaded from js/data/worldEntitiesData.js
+  BOSS_TEMPLATES: _entData.BOSS_TEMPLATES || {},
+  ENEMY_ARCHETYPES: _entData.ENEMY_ARCHETYPES || {},
+  GARRISON_HOTSPOTS: _entData.GARRISON_HOTSPOTS || {},
+  WASTELAND_GARRISON_HOTSPOTS: (_entData.GARRISON_HOTSPOTS && _entData.GARRISON_HOTSPOTS.wasteland) || [],
+  NIRVANA_GARRISON_HOTSPOTS: (_entData.GARRISON_HOTSPOTS && _entData.GARRISON_HOTSPOTS.horizon) || [],
+  friendlyNpcs: _entData.FRIENDLY_NPCS || {},
 
   bossRespawnTimers: {},
+  _spawnIntervalId: null,
+
+  registerBoss(tpl) {
+    if (!tpl || !tpl.id) return null;
+    this.BOSS_TEMPLATES[tpl.id] = tpl;
+    return this.spawnSingleBoss(tpl.id, false);
+  },
+
+  registerEnemyArchetype(dim, tier, tpl) {
+    if (!dim || !tier || !tpl) return null;
+    this.ENEMY_ARCHETYPES[dim] = this.ENEMY_ARCHETYPES[dim] || { regular: [], mid: [] };
+    this.ENEMY_ARCHETYPES[dim][tier] = this.ENEMY_ARCHETYPES[dim][tier] || [];
+    this.ENEMY_ARCHETYPES[dim][tier].push(tpl);
+    return tpl;
+  },
+
+  registerFriendlyNpc(dim, npcDef) {
+    if (!dim || !npcDef || !npcDef.id) return null;
+    this.friendlyNpcs[dim] = this.friendlyNpcs[dim] || [];
+    this.friendlyNpcs[dim].push(npcDef);
+    return npcDef;
+  },
+
+  registerGarrisonSpot(dim, spot) {
+    if (!dim || !spot) return null;
+    this.GARRISON_HOTSPOTS[dim] = this.GARRISON_HOTSPOTS[dim] || [];
+    this.GARRISON_HOTSPOTS[dim].push(spot);
+    const enemy = this.createCombatantObject(spot.x, spot.y, spot.tier === 'mid', dim);
+    this.hostileNpcs.push(enemy);
+    return enemy;
+  },
 
   // Dossier Section 2: Enemy NPC Scaling (+3.75% HP & damage per level, 0% speed scaling)
   getEnemyLevelScaleMult() {
@@ -138,84 +86,9 @@ const Entities = {
     return 0;
   },
 
-  friendlyNpcs: {
-    underground: [
-      { id: 'u_mech', x: 360, y: 260, width: 26, height: 38, name: 'HYPE MECHANIC', role: 'STREET CREW', coat: '#10b981', visor: '#facc15', pants: '#064e3b', icon: '🔧', dialogue: "The trunk pop truck is unlocked in Bay 1. Grab code LOWLIFEWORLD15 for 15% off official merch." },
-      { id: 'u_tech', x: 1600, y: 150, width: 26, height: 38, name: 'ARCADE TECH', role: 'NEO-GEO REPAIR', coat: '#0284c7', visor: '#00f0ff', pants: '#0c4a6e', icon: '🕹️', dialogue: "We keep these cabinets calibrated. Grid Runner's purple drone predicts your turns—steer early!" },
-      { id: 'u_eng', x: 1058, y: 248, width: 26, height: 38, name: 'AUDIO ENGINEER', role: 'STUDIO MASTER', coat: '#ca8a04', visor: '#fef08a', pants: '#713f12', icon: '🎛️', dialogue: "The low-end sub on 'DANCING' is summed to pure mono below 100 Hz. Hop on the Lowlife Studio workstation on the right to cook your own beats & export .WAVs!" },
-      { id: 'u_drifter1', x: 250, y: 650, width: 26, height: 38, name: 'GARAGE DRIFTER', role: 'OUTLAW', coat: '#475569', visor: '#38bdf8', pants: '#1e293b', icon: '🕶️', dialogue: "The night shift underground is the only place immune to the syndicate signal." },
-      { id: 'u_drifter2', x: 1900, y: 750, width: 26, height: 38, name: 'SUBWAY RUNNER', role: 'COURIER', coat: '#7c3aed', visor: '#e879f9', pants: '#4c1d95', icon: '👟', dialogue: "I deliver cassettes across dimensions. Check The Furnace, The Drain, Echo Cavern, and the Apex Citadel in the Wasteland for new boss bounties!" },
-      { id: 'u_sentry', x: 2150, y: 840, width: 26, height: 38, name: 'RIFT SENTRY', role: 'GATE WATCHER', coat: '#dc2626', visor: '#ff003c', pants: '#7f1d1d', icon: '🛡️', dialogue: "Beyond this warp lies Retrocade Nirvana. Keep your tokens ready." }
-    ],
-    retrocade: [
-      { id: 'r_dj', x: 1180, y: 180, width: 30, height: 40, name: 'DJ LOWLIFE', role: 'RESIDENT RECORD CUTTER', coat: '#701a75', visor: '#f472b6', pants: '#4a044e', icon: '🎧', dialogue: "Broadcast live! Groove on beat on the dance floor to extract sound tokens, or tip 25 tokens in the Store for 3 minutes of Overdrive!" },
-      { id: 'r_bartender', x: 480, y: 180, width: 26, height: 38, name: 'BAR MASTER', role: 'LOUNGE HOST', coat: '#0f766e', visor: '#2dd4bf', pants: '#134e4a', icon: '🍸', dialogue: "Welcome to RETROCADE. Play your life away." },
-      { id: 'r_curator', x: 230, y: 220, width: 26, height: 38, name: 'KIOSK CURATOR', role: 'CATALOG ARCHIVIST', coat: '#c2410c', visor: '#fed7aa', pants: '#7c2d12', icon: '💿', dialogue: "Here you can audition original, sped-up, and slowed cuts of the single." },
-      { id: 'r_croupier', x: 2020, y: 180, width: 26, height: 38, name: 'HIGH-ROLLER CROUPIER', role: 'VIP DEALER', coat: '#a16207', visor: '#fef08a', pants: '#713f12', icon: '🎰', dialogue: "The 5-lane slots on the right are for serious players: 25 tokens per roll with massive multiplier yields." },
-      { id: 'd1', x: 1040, y: 460, width: 26, height: 38, name: 'NEON GROOVER', role: 'CLUBBER', coat: '#06b6d4', visor: '#ec4899', pants: '#0891b2', icon: '💃', dancePhase: 0, dialogue: "Life's always fun when you're living on the highs. But where do you land when you come down?" },
-      { id: 'd2', x: 1120, y: 520, width: 26, height: 38, name: 'CYBER VIP', role: 'CLUBBER', coat: '#8b5cf6', visor: '#a855f7', pants: '#5b21b6', icon: '🕺', dancePhase: 1, dialogue: "Temptation is the perfect way to escape." },
-      { id: 'd3', x: 1200, y: 470, width: 26, height: 38, name: 'GLOW RUNNER', role: 'CLUBBER', coat: '#f43f5e', visor: '#00f0ff', pants: '#be123c', icon: '💃', dancePhase: 2, dialogue: "Watch your step around the DJ booth." },
-      { id: 'd4', x: 1280, y: 530, width: 26, height: 38, name: 'SYNTH KID', role: 'CLUBBER', coat: '#eab308', visor: '#ffffff', pants: '#854d0e', icon: '🕺', dancePhase: 3, dialogue: "Just keep on dancing, just keep on dancing." },
-      { id: 'd5', x: 1080, y: 620, width: 26, height: 38, name: 'ACID RAIDER', role: 'CLUBBER', coat: '#10b981', visor: '#facc15', pants: '#047857', icon: '💃', dancePhase: 4, dialogue: "Life's like a party." },
-      { id: 'd6', x: 1240, y: 620, width: 26, height: 38, name: 'CHIP DRIFTER', role: 'CLUBBER', coat: '#ec4899', visor: '#00f0ff', pants: '#9d174d', icon: '🕺', dancePhase: 5, dialogue: "I FEEL...ALIVE!" },
-      { id: 'd7', x: 1160, y: 680, width: 26, height: 38, name: 'SHADOW VIP', role: 'CLUBBER', coat: '#64748b', visor: '#38bdf8', pants: '#334155', icon: '💃', dancePhase: 6, dialogue: "Lowlife forever." },
-      { id: 'd8', x: 1320, y: 670, width: 26, height: 38, name: 'VAPOR ENFORCER', role: 'CLUBBER', coat: '#d946ef', visor: '#fdf4ff', pants: '#86198f', icon: '🕺', dancePhase: 7, dialogue: "OMG IS THAT LOWLIFE!" }
-    ],
-    wasteland: [
-      { id: 'w_conner', x: 2260, y: 2890, width: 28, height: 40, name: 'CONNER CADE', role: 'BONFIRE HOST & PRODUCER', coat: '#9a3412', visor: '#fb923c', pants: '#431407', icon: '🔥', dialogue: "Welcome to the bonfire. Pull up a seat. Out here in the Corruption, you need a safe circle to test raw mixes and build real ideas. The enforcers won't cross this perimeter." },
-      { id: 'w_visualist', x: 2340, y: 2880, width: 26, height: 38, name: 'MKE DIRECTOR', role: 'CINEMATOGRAPHER', coat: '#1e293b', visor: '#38bdf8', pants: '#0f172a', icon: '🎥', dialogue: "The lighting on this short film had to be grim—tube lights, handheld smoke, and rain. Check the mirror in the washroom down south if you want to see the mask come off." },
-      { id: 'w_producer', x: 2310, y: 2950, width: 26, height: 38, name: 'CREATIVE HOMIE', role: 'BEATSMITH', coat: '#15803d', visor: '#86efac', pants: '#14532d', icon: '🎹', dialogue: "Six World Bosses now rule the Wasteland: Blade-Zero in the Holding Chamber, Chem-Enforcer at Silo 07, Drone Queen in Obsidian Canyon, Vulcan-808 in The Furnace, Sub-Zero in The Drain, and Archon Vex in the Apex Signal Citadel!" },
-      { id: 'w_medic', x: 1920, y: 520, width: 26, height: 38, name: 'BIO-MEDIC VERA', role: 'RUST SANCTUARY CLINIC', coat: '#0f766e', visor: '#4ade80', pants: '#042f2e', icon: '🩺', dialogue: "The Rust Sanctuary is neutral ground. Step up to the Bio-Pod terminal to patch up your neural frame, or rest inside these walls where syndicate patrols cannot aggro." },
-      { id: 'w_quartermaster', x: 2240, y: 520, width: 26, height: 38, name: 'QUARTERMASTER KNOX', role: 'SANCTUARY ARMORER', coat: '#78350f', visor: '#facc15', pants: '#292524', icon: '🛡️', dialogue: "South of Martian University lies the submerged Deep Void Data Vault. You'll need a charged [K] Devastating Breaker or Charged Plasma shot to crack its 220-HP airlock seal." }
-    ],
-    horizon: [
-      { id: 'h_archivist', x: 2560, y: 3600, width: 28, height: 40, name: 'SERAPH-01', role: 'END NIRVANA GATEKEEPER', coat: '#6d28d9', visor: '#00f0ff', pants: '#4c1d95', icon: '🌌', dialogue: "You collected all 100 Battle Cassettes and ascended to THE END NIRVANA. Conquer the 4 Wing Guardians in the surrounding strongholds before ascending the Prismatic Bridge to challenge CREATOR across 3 phases!" },
-      { id: 'h_engineer', x: 2840, y: 3580, width: 26, height: 38, name: 'ASTRAL ENGINEER', role: 'FOUNTAIN ALCHEMIST', coat: '#be185d', visor: '#f472b6', pants: '#701a75', icon: '🎛️', dialogue: "The Euphoric Fountain Shrine restores your HP and unleashes 3 minutes of Overdrive. Step up to the fountain anytime inside this Safe Zone!" },
-      { id: 'h_chorister', x: 1160, y: 2940, width: 26, height: 38, name: 'CHOIR CHRONICLER', role: 'SERAPHIM CANTOR', coat: '#a855f7', visor: '#facc15', pants: '#581c87', icon: '🎶', dialogue: "Seraphim Cathedral and Chorus Conservatory hold rare relics & studio lore. Dash right through guardians to cleave them and build style rank!" },
-      { id: 'h_heaven_knight', x: 2580, y: 1520, width: 28, height: 40, name: 'VALKYRIE WARDEN', role: 'THRONE SENTINEL', coat: '#f8fafc', visor: '#ec4899', pants: '#4c1d95', icon: '👑', dialogue: "Warning, operative: Beyond this gate rules CREATOR. Each time CREATOR reaches zero HP, they ascend into a stronger phase with MORE health and stacked heaven attacks!" }
-    ]
-  },
-
   hostileNpcs: [],
   trainingDummies: [],
   lootPickups: [],
-
-  // Strategic Garrison Hotspots so every castle, dungeon, cave & ruin has active guards
-  WASTELAND_GARRISON_HOTSPOTS: [
-    // The Furnace Foundry (SW Dungeon)
-    { x: 650, y: 3320, tier: 'mid' }, { x: 1220, y: 3420, tier: 'regular' }, { x: 720, y: 4050, tier: 'mid' }, { x: 1320, y: 3980, tier: 'regular' },
-    // Undercity Transit Core "The Drain" (S-Central Subway Dungeon)
-    { x: 2050, y: 3620, tier: 'regular' }, { x: 2380, y: 3900, tier: 'mid' }, { x: 2020, y: 4180, tier: 'mid' },
-    // Deep Void Data Vault & Martian University (Central)
-    { x: 3340, y: 1750, tier: 'mid' }, { x: 2880, y: 1550, tier: 'regular' }, { x: 2400, y: 1850, tier: 'regular' },
-    // Echo Cavern & Crystal Grotto (East Cave Network)
-    { x: 4950, y: 1850, tier: 'regular' }, { x: 5400, y: 1780, tier: 'mid' }, { x: 5420, y: 2420, tier: 'regular' }, { x: 5820, y: 2280, tier: 'mid' },
-    // Apex Signal Array & Syndicate Citadel (SE Castle Fortress)
-    { x: 4750, y: 3550, tier: 'mid' }, { x: 4950, y: 3950, tier: 'regular' }, { x: 5420, y: 3340, tier: 'mid' }, { x: 5780, y: 4240, tier: 'mid' },
-    // Obsidian Canyon & Northern Badlands (NE)
-    { x: 4550, y: 720, tier: 'regular' }, { x: 5250, y: 880, tier: 'mid' }, { x: 3550, y: 580, tier: 'regular' },
-    // Substance Silo 07 & Highway Overpass (West)
-    { x: 1450, y: 1650, tier: 'regular' }, { x: 680, y: 2050, tier: 'mid' }, { x: 1350, y: 2680, tier: 'regular' },
-    // Holding Chamber & Southern Badlands
-    { x: 3050, y: 3580, tier: 'regular' }, { x: 3520, y: 4560, tier: 'mid' }, { x: 4220, y: 3650, tier: 'regular' }
-  ],
-
-  // Stronghold Garrisons inside THE END NIRVANA (5400 x 4000)
-  NIRVANA_GARRISON_HOTSPOTS: [
-    // Seraphim Cathedral (West-South)
-    { x: 560, y: 2400, tier: 'regular' }, { x: 1280, y: 2420, tier: 'mid' }, { x: 860, y: 3050, tier: 'regular' },
-    // Chorus Conservatory (West-North)
-    { x: 540, y: 680, tier: 'mid' }, { x: 1280, y: 740, tier: 'regular' }, { x: 880, y: 1320, tier: 'mid' },
-    // Euphoria Citadel (East-South)
-    { x: 4100, y: 2420, tier: 'regular' }, { x: 4820, y: 2400, tier: 'mid' }, { x: 4520, y: 3050, tier: 'regular' },
-    // Stellar Archive Bastion (East-North)
-    { x: 4120, y: 720, tier: 'mid' }, { x: 4800, y: 680, tier: 'regular' }, { x: 4460, y: 1320, tier: 'mid' },
-    // Ascension Bridge & Cloud Courtyards
-    { x: 2560, y: 2220, tier: 'mid' }, { x: 2840, y: 2780, tier: 'regular' },
-    { x: 1980, y: 1850, tier: 'regular' }, { x: 3420, y: 1850, tier: 'regular' },
-    // Throne of Eternity Courtyard Guards
-    { x: 2150, y: 620, tier: 'mid' }, { x: 3250, y: 620, tier: 'mid' }, { x: 2450, y: 1120, tier: 'regular' }, { x: 2950, y: 1120, tier: 'regular' }
-  ],
 
   init() {
     if (window.State && State.userProfile) {
@@ -239,8 +112,8 @@ const Entities = {
       const activeCfg = State.DIMENSIONS ? State.DIMENSIONS[State.currentDimension] : null;
       if (activeCfg && window.Dimensions) {
         const activeObs = typeof Dimensions.getActiveObstacles === 'function' ? Dimensions.getActiveObstacles() : [];
-        const activeDoors = (State.currentDimension === 'wasteland' && Array.isArray(Dimensions.destructibleDoors))
-          ? Dimensions.destructibleDoors.filter(d => !d.shattered)
+        const activeDoors = typeof Dimensions.getActiveDestructibleDoors === 'function'
+          ? Dimensions.getActiveDestructibleDoors(State.currentDimension, true)
           : [];
         const px = Number(this.player.x);
         const py = Number(this.player.y);
@@ -262,42 +135,37 @@ const Entities = {
     }
 
     if (window.Dimensions && window.State && State.userProfile && Array.isArray(State.userProfile.chestsOpened)) {
-      if (Dimensions.wastelandChests) {
-        Dimensions.wastelandChests.forEach(c => {
-          if (State.userProfile.chestsOpened.includes(c.id)) c.opened = true;
-        });
-      }
-      if (Dimensions.horizonChests) {
-        Dimensions.horizonChests.forEach(c => {
-          if (State.userProfile.chestsOpened.includes(c.id)) c.opened = true;
-        });
-      }
+      const allChests = typeof Dimensions.getAllChests === 'function' ? Dimensions.getAllChests() : [];
+      allChests.forEach(c => {
+        if (State.userProfile.chestsOpened.includes(c.id)) c.opened = true;
+      });
     }
 
-    this.trainingDummies = [
-      {
-        id: 'u_dummy',
-        x: 480, y: 220, width: 28, height: 42,
-        name: 'HOLOGRAM TARGET DUMMY',
-        hp: 99999, maxHp: 99999,
-        alive: true,
-        coat: '#38bdf8', visor: '#00f0ff', pants: '#0369a1'
-      }
-    ];
+    const dummySeeds = Array.isArray(_entData.TRAINING_DUMMIES) ? _entData.TRAINING_DUMMIES : [];
+    this.trainingDummies = dummySeeds.map(d => ({ ...d }));
 
     this.updatePlayerHealthUI();
     this.spawnWastelandBosses();
     this.spawnGarrisonHotspots();
 
-    for (let i = 0; i < 16; i++) {
-      this.spawnWastelandCombatant(true, 'wasteland');
-    }
-    for (let i = 0; i < 18; i++) {
-      this.spawnWastelandCombatant(true, 'horizon');
-    }
-    setInterval(() => {
-      this.spawnWastelandCombatant(false, 'wasteland');
-      this.spawnWastelandCombatant(false, 'horizon');
+    const combatAreaIds = (window.Dimensions && typeof Dimensions.getCombatAreaIds === 'function')
+      ? Dimensions.getCombatAreaIds()
+      : ['wasteland', 'horizon'];
+
+    combatAreaIds.forEach(dimId => {
+      const area = (window.Dimensions && typeof Dimensions.getArea === 'function') ? Dimensions.getArea(dimId) : null;
+      const count = (area && typeof area.initialAmbientEnemies === 'number') ? area.initialAmbientEnemies : 12;
+      for (let i = 0; i < count; i++) {
+        this.spawnWastelandCombatant(true, dimId);
+      }
+    });
+
+    if (this._spawnIntervalId) clearInterval(this._spawnIntervalId);
+    this._spawnIntervalId = setInterval(() => {
+      const ids = (window.Dimensions && typeof Dimensions.getCombatAreaIds === 'function')
+        ? Dimensions.getCombatAreaIds()
+        : ['wasteland', 'horizon'];
+      ids.forEach(dimId => this.spawnWastelandCombatant(false, dimId));
     }, 8000);
   },
 
@@ -319,7 +187,7 @@ const Entities = {
     const markSuffix = kills > 0 ? ` [MK ${kills + 1}]` : '';
     const displayName = t.isMultiPhase ? `${t.baseName} // PHASE I${markSuffix}` : `${t.baseName}${markSuffix}`;
 
-    this.hostileNpcs.push({
+    const bossObj = {
       id: t.id,
       dim: t.dim || 'wasteland',
       tier: 'boss',
@@ -336,11 +204,13 @@ const Entities = {
       alive: true, state: 'peaceful', aggroTimer: 0, attackCooldown: 0,
       knockbackVx: 0, knockbackVy: 0,
       coat: t.coat, visor: t.visor, pants: t.pants
-    });
+    };
+    this.hostileNpcs.push(bossObj);
 
     if (isRespawn && window.State && State.currentDimension === (t.dim || 'wasteland')) {
       State.showToast(`⚠️ REINFORCEMENT ARRIVED: ${displayName}!`);
     }
+    return bossObj;
   },
 
   spawnWastelandBosses() {
@@ -362,99 +232,43 @@ const Entities = {
 
   createCombatantObject(spawnX, spawnY, isMidTier, dim = 'wasteland') {
     const scale = this.getEnemyLevelScaleMult();
-    if (dim === 'horizon') {
-      if (isMidTier) {
-        const nirvanaMids = [
-          { type: 'halo_templar', name: 'HALO VALKYRIE', coat: '#be185d', visor: '#facc15', pants: '#701a75', hp: 360, speed: 3.0 },
-          { type: 'seraph_warden', name: 'SERAPH PALADIN', coat: '#7e22ce', visor: '#00f0ff', pants: '#4c1d95', hp: 390, speed: 2.9 },
-          { type: 'euphoria_knight', name: 'EUPHORIA TEMPLAR', coat: '#ec4899', visor: '#ffffff', pants: '#831843', hp: 340, speed: 3.3 }
-        ];
-        const tpl = nirvanaMids[Math.floor(Math.random() * nirvanaMids.length)];
-        const scaledHp = Math.round(tpl.hp * scale);
-        return {
-          id: Math.random().toString(36).substr(2, 9), dim, tier: 'mid', name: tpl.name, type: tpl.type,
-          x: spawnX, y: spawnY, width: 32, height: 44, hp: scaledHp, maxHp: scaledHp, speed: tpl.speed,
-          coat: tpl.coat, visor: tpl.visor, pants: tpl.pants,
-          alive: true, state: 'peaceful', aggroTimer: 0, attackCooldown: 0, knockbackVx: 0, knockbackVy: 0,
-          dir: ['up', 'down', 'left', 'right'][Math.floor(Math.random() * 4)], moveTimer: 30 + Math.floor(Math.random() * 40)
-        };
-      } else {
-        const nirvanaRegs = [
-          { type: 'cherub_scout', name: 'ASTRAL CHERUB', coat: '#f472b6', visor: '#fef08a', pants: '#9d174d', hp: 115, speed: 3.2 },
-          { type: 'choir_sentinel', name: 'CHOIR SENTINEL', coat: '#a855f7', visor: '#00f0ff', pants: '#581c87', hp: 130, speed: 3.0 },
-          { type: 'cloud_runner', name: 'NIRVANA SERAPH', coat: '#c084fc', visor: '#ffffff', pants: '#6b21a8', hp: 120, speed: 3.4 }
-        ];
-        const tpl = nirvanaRegs[Math.floor(Math.random() * nirvanaRegs.length)];
-        const scaledHp = Math.round(tpl.hp * scale);
-        return {
-          id: Math.random().toString(36).substr(2, 9), dim, tier: 'regular', name: tpl.name, type: tpl.type,
-          x: spawnX, y: spawnY, width: 24, height: 36, hp: scaledHp, maxHp: scaledHp, speed: tpl.speed,
-          coat: tpl.coat, visor: tpl.visor, pants: tpl.pants,
-          alive: true, state: 'peaceful', aggroTimer: 0, attackCooldown: 0, knockbackVx: 0, knockbackVy: 0,
-          dir: ['up', 'down', 'left', 'right'][Math.floor(Math.random() * 4)], moveTimer: 25 + Math.floor(Math.random() * 45)
-        };
-      }
-    }
-
-    if (isMidTier) {
-      const midTypes = [
-        { type: 'chem_brute', name: 'CHEM BRUTE', coat: '#4d7c0f', visor: '#a3e635', pants: '#14532d', hp: 260, speed: 2.6 },
-        { type: 'heavy_enforcer', name: 'SYNDICATE HEAVY', coat: '#1e293b', visor: '#f97316', pants: '#0f172a', hp: 320, speed: 2.4 },
-        { type: 'phase_stalker', name: 'PHASE STALKER', coat: '#4c1d95', visor: '#c084fc', pants: '#2e1065', hp: 220, speed: 3.4 },
-        { type: 'furnace_hellion', name: 'FURNACE PYRO-GUARD', coat: '#7c2d12', visor: '#facc15', pants: '#431407', hp: 290, speed: 2.8 },
-        { type: 'citadel_templar', name: 'CITADEL SENTINEL', coat: '#31102f', visor: '#ff003c', pants: '#090b10', hp: 340, speed: 2.7 }
-      ];
-      const template = midTypes[Math.floor(Math.random() * midTypes.length)];
-      const scaledHp = Math.round(template.hp * scale);
-      return {
-        id: Math.random().toString(36).substr(2, 9), dim, tier: 'mid', name: template.name, type: template.type,
-        x: spawnX, y: spawnY, width: 32, height: 44, hp: scaledHp, maxHp: scaledHp, speed: template.speed,
-        coat: template.coat, visor: template.visor, pants: template.pants,
-        alive: true, state: 'peaceful', aggroTimer: 0, attackCooldown: 0, knockbackVx: 0, knockbackVy: 0,
-        dir: ['up', 'down', 'left', 'right'][Math.floor(Math.random() * 4)], moveTimer: 30 + Math.floor(Math.random() * 40)
-      };
-    } else {
-      const regTypes = [
-        { type: 'scout_drone', name: 'SCOUT DRONE', coat: '#0284c7', visor: '#38bdf8', pants: '#0369a1', hp: 60, speed: 2.5 },
-        { type: 'scavenger', name: 'SCAVENGER', coat: '#78350f', visor: '#fbbf24', pants: '#451a03', hp: 90, speed: 3.0 },
-        { type: 'patrol', name: 'OUTPOST PATROL', coat: '#334155', visor: '#ff003c', pants: '#1e293b', hp: 80, speed: 2.8 },
-        { type: 'cave_crawler', name: 'CAVERN STALKER', coat: '#134e4a', visor: '#2dd4bf', pants: '#042f2e', hp: 95, speed: 3.1 },
-        { type: 'drain_runner', name: 'DRAIN CONTRABANDIST', coat: '#3b0764', visor: '#e879f9', pants: '#1e1b4b', hp: 85, speed: 3.2 }
-      ];
-      const template = regTypes[Math.floor(Math.random() * regTypes.length)];
-      const scaledHp = Math.round(template.hp * scale);
-      return {
-        id: Math.random().toString(36).substr(2, 9), dim, tier: 'regular', name: template.name, type: template.type,
-        x: spawnX, y: spawnY, width: 24, height: 36, hp: scaledHp, maxHp: scaledHp, speed: template.speed,
-        coat: template.coat, visor: template.visor, pants: template.pants,
-        alive: true, state: 'peaceful', aggroTimer: 0, attackCooldown: 0, knockbackVx: 0, knockbackVy: 0,
-        dir: ['up', 'down', 'left', 'right'][Math.floor(Math.random() * 4)], moveTimer: 25 + Math.floor(Math.random() * 45)
-      };
-    }
+    const tier = isMidTier ? 'mid' : 'regular';
+    const dimArch = this.ENEMY_ARCHETYPES[dim] || this.ENEMY_ARCHETYPES.wasteland || {};
+    const fallbackPool = this.ENEMY_ARCHETYPES.wasteland && this.ENEMY_ARCHETYPES.wasteland[tier];
+    const pool = (Array.isArray(dimArch[tier]) && dimArch[tier].length > 0) ? dimArch[tier] : (fallbackPool || []);
+    const tpl = pool.length > 0
+      ? pool[Math.floor(Math.random() * pool.length)]
+      : { type: 'patrol', name: 'DRIFTER', coat: '#334155', visor: '#ff003c', pants: '#1e293b', hp: 90, speed: 2.8 };
+    const scaledHp = Math.round(tpl.hp * scale);
+    return {
+      id: Math.random().toString(36).substr(2, 9),
+      dim, tier, name: tpl.name, type: tpl.type,
+      x: spawnX, y: spawnY,
+      width: isMidTier ? 32 : 24,
+      height: isMidTier ? 44 : 36,
+      hp: scaledHp, maxHp: scaledHp, speed: tpl.speed,
+      coat: tpl.coat, visor: tpl.visor, pants: tpl.pants,
+      alive: true, state: 'peaceful', aggroTimer: 0, attackCooldown: 0,
+      knockbackVx: 0, knockbackVy: 0,
+      dir: ['up', 'down', 'left', 'right'][Math.floor(Math.random() * 4)],
+      moveTimer: (isMidTier ? 30 : 25) + Math.floor(Math.random() * (isMidTier ? 40 : 45))
+    };
   },
 
   spawnGarrisonHotspots() {
-    this.WASTELAND_GARRISON_HOTSPOTS.forEach(spot => {
-      this.hostileNpcs.push(this.createCombatantObject(spot.x, spot.y, spot.tier === 'mid', 'wasteland'));
-    });
-    if (Array.isArray(this.NIRVANA_GARRISON_HOTSPOTS)) {
-      this.NIRVANA_GARRISON_HOTSPOTS.forEach(spot => {
-        this.hostileNpcs.push(this.createCombatantObject(spot.x, spot.y, spot.tier === 'mid', 'horizon'));
+    Object.keys(this.GARRISON_HOTSPOTS).forEach(dimId => {
+      const spots = this.GARRISON_HOTSPOTS[dimId];
+      if (!Array.isArray(spots)) return;
+      spots.forEach(spot => {
+        this.hostileNpcs.push(this.createCombatantObject(spot.x, spot.y, spot.tier === 'mid', dimId));
       });
-    }
+    });
   },
 
   isPointInSafeZone(x, y, dim = 'wasteland') {
-    if (dim === 'horizon') {
-      // Celestial Gateway Fountain Sanctuary (South Plaza)
-      if (x >= 2360 && x <= 3040 && y >= 3420 && y <= 3880) return true;
-      return false;
+    if (window.Dimensions && typeof Dimensions.isPointInSafeZone === 'function') {
+      return Dimensions.isPointInSafeZone(x, y, dim);
     }
-    if (dim !== 'wasteland') return false;
-    // Conner Cade's Bonfire (Radius 180 around 2300, 2900)
-    if (Math.hypot(x - 2300, y - 2900) < 180) return true;
-    // The Rust Sanctuary (X: 1650..2550, Y: 260..820)
-    if (x >= 1660 && x <= 2540 && y >= 270 && y <= 810) return true;
     return false;
   },
 
@@ -473,17 +287,20 @@ const Entities = {
   spawnWastelandCombatant(force = false, targetDim = 'wasteland') {
     if (!force && (!window.State || State.currentDimension !== targetDim)) return;
 
-    const maxCap = targetDim === 'horizon' ? 38 : 44;
+    const area = (window.Dimensions && typeof Dimensions.getArea === 'function') ? Dimensions.getArea(targetDim) : null;
+    const maxCap = (area && typeof area.maxAmbientEnemies === 'number') ? area.maxAmbientEnemies : 38;
+    if (maxCap <= 0) return;
+
     const livingRegularAndMid = this.hostileNpcs.filter(n => n.alive && n.tier !== 'boss' && (n.dim || 'wasteland') === targetDim);
     if (livingRegularAndMid.length >= maxCap) return;
 
     const p = this.player;
-    const obstacles = targetDim === 'horizon'
-      ? ((window.Dimensions && Dimensions.horizonObstacles) ? Dimensions.horizonObstacles : [])
-      : ((window.Dimensions && Dimensions.worldObstacles) ? Dimensions.worldObstacles : []);
-
-    const mapW = targetDim === 'horizon' ? 5400 : 6400;
-    const mapH = targetDim === 'horizon' ? 4000 : 4800;
+    const obstacles = (window.Dimensions && typeof Dimensions.getActiveObstacles === 'function')
+      ? Dimensions.getActiveObstacles(targetDim)
+      : [];
+    const dimCfg = (window.State && State.DIMENSIONS && State.DIMENSIONS[targetDim]) ? State.DIMENSIONS[targetDim] : null;
+    const mapW = dimCfg ? dimCfg.width : 5400;
+    const mapH = dimCfg ? dimCfg.height : 4000;
 
     let spawnX = 0, spawnY = 0;
     let validSpawn = false;
@@ -750,7 +567,10 @@ const Entities = {
       : 1.0;
     const hasHalo = window.State && typeof State.hasRelicEquipped === 'function' && State.hasRelicEquipped('relic_master_bus_halo');
     const haloMult = hasHalo ? 1.25 : 1.0;
-    const baseTokenCount = tier === 'boss' ? ((bossId === 'boss_creator' ? 40 : 25) + prevKills * 10) : (tier === 'mid' ? 8 : 3);
+    const bossTpl = (bossId && this.BOSS_TEMPLATES) ? this.BOSS_TEMPLATES[bossId] : null;
+    const baseTokenCount = tier === 'boss'
+      ? (((bossTpl && bossTpl.baseTokens) || 25) + prevKills * 10)
+      : (tier === 'mid' ? 8 : 3);
     const tokenCount = Math.round(baseTokenCount * styleMult * haloMult);
     for (let i = 0; i < tokenCount; i++) {
       this.lootPickups.push({
@@ -770,28 +590,18 @@ const Entities = {
 
     if (tier === 'boss') {
       if (isFirstKill) {
-        const tapeCount = bossId === 'boss_creator' ? 12 : 6;
+        const tapeCount = (bossTpl && bossTpl.firstKillTapes) || 6;
         for (let t = 0; t < tapeCount; t++) {
           this.lootPickups.push({ dim: lootDim, x: lx + (Math.random() * 56 - 28), y: ly + (Math.random() * 56 - 28), type: 'rare_tape', radius: 9, floatOffset: Math.random() * Math.PI * 2 });
         }
         this.lootPickups.push({ dim: lootDim, x: lx + 15, y: ly, type: 'amber_vial', radius: 8, floatOffset: Math.random() * Math.PI * 2 });
         this.lootPickups.push({ dim: lootDim, x: lx - 15, y: ly, type: 'amber_vial', radius: 8, floatOffset: Math.random() * Math.PI * 2 });
 
-        if (window.State) {
-          if (bossId === 'boss_blade_zero') State.unlockSkin('blade_zero');
-          else if (bossId === 'boss_chem_enforcer') State.unlockSkin('chem_enforcer');
-          else if (bossId === 'boss_drone_queen') State.unlockSkin('drone_whisperer');
-          else if (bossId === 'boss_furnace_warden') State.unlockSkin('reese_bass_juggernaut');
-          else if (bossId === 'boss_drain_leviathan') State.unlockSkin('trenchcoat_executioner');
-          else if (bossId === 'boss_signal_archon') State.unlockSkin('omega_enforcer');
-          else if (bossId === 'boss_seraphim_echo') State.unlockSkin('casshern_android');
-          else if (bossId === 'boss_chorus_valkyrie') State.unlockSkin('lowlife_legend');
-          else if (bossId === 'boss_velvet_cherub') State.unlockSkin('grandmaster_producer');
-          else if (bossId === 'boss_aether_oracle') State.unlockSkin('sound_designer');
-          else if (bossId === 'boss_creator') State.unlockSkin('the_creator');
+        if (window.State && bossTpl && bossTpl.rewardSkin && typeof State.unlockSkin === 'function') {
+          State.unlockSkin(bossTpl.rewardSkin);
         }
       } else {
-        const repeatTapes = bossId === 'boss_creator' ? 5 : 2;
+        const repeatTapes = (bossTpl && bossTpl.repeatKillTapes) || 2;
         for (let t = 0; t < repeatTapes; t++) {
           this.lootPickups.push({ dim: lootDim, x: lx + (Math.random() * 30 - 15), y: ly + (Math.random() * 30 - 15), type: 'rare_tape', radius: 9, floatOffset: Math.random() * Math.PI * 2 });
         }
@@ -804,44 +614,10 @@ const Entities = {
   },
 
   openChest(c) {
-    c.opened = true;
-    if (window.State) {
-      State.userProfile.chestsOpened = State.userProfile.chestsOpened || [];
-      if (!State.userProfile.chestsOpened.includes(c.id)) {
-        State.userProfile.chestsOpened.push(c.id);
-      }
+    if (window.WorldItems && typeof WorldItems.openChest === 'function') {
+      return WorldItems.openChest(c, this.player);
     }
-    if (window.AudioEngine && typeof AudioEngine.playSfx === 'function') AudioEngine.playSfx('win');
-    if (window.State) State.triggerScreenShake(6, 12);
-
-    if (c.type === 'supply' && window.State) {
-      State.addTokens(35); State.addRareTape();
-      if (typeof State.addXp === 'function') State.addXp(35, "SUPPLY CRATE");
-      State.showToast("SUPPLY CRATE: +35 TOKENS, +35 XP & +1 RARE CASSETTE! 📦");
-    } else if (c.type === 'biohazard' && window.State) {
-      State.addTokens(75); State.addRareTape(); State.addRareTape();
-      State.userProfile.amberVials = (State.userProfile.amberVials || 0) + 1;
-      this.player.hp = this.player.maxHp;
-      this.updatePlayerHealthUI();
-      if (typeof State.addXp === 'function') State.addXp(50, "HAZMAT CACHE");
-      State.showToast("HAZMAT CACHE: +75 TOKENS, +50 XP, FULL HEAL & +1 AMBER VIAL! 🧪");
-    } else if (c.type === 'vault' && window.State) {
-      State.addTokens(150); State.addRareTape(); State.addRareTape(); State.addRareTape();
-      if (c.relicReward) {
-        State.unlockRelic(c.relicReward);
-      }
-      State.unlockSkin(c.skinReward || 'drifter');
-      if (typeof State.addXp === 'function') State.addXp(85, "VAULT BREACH");
-      State.showToast(`VAULT UNLOCKED: +150 TOKENS, +85 XP, +3 TAPES & EXCLUSIVE GEAR! 💎🎛️`);
-    } else if (c.type === 'master_holding' && window.State) {
-      State.addTokens(300);
-      for (let i = 0; i < 10; i++) State.addRareTape();
-      State.unlockRelic('relic_sub_woofer');
-      State.unlockSkin(c.skinReward || 'static_nightmare');
-      if (typeof State.addXp === 'function') State.addXp(120, "MASTER VAULT BREACH");
-      State.showToast("GOLDEN MASTER VAULT: +300 TOKENS, +120 XP, +10 TAPES & MYTHIC LOOT! 💿⚡");
-    }
-    if (window.State) State.save();
+    return false;
   },
 
   damagePlayer(amount, knockDir) {
@@ -955,11 +731,17 @@ const Entities = {
 
       let currentSpeed = ((window.Input && Input.keys && Input.keys.shift) ? (p.sprintSpeed * sprintRelicMult) : p.baseSpeed) * overdriveMult;
       
-      if (window.State && State.currentDimension === 'wasteland' && window.Dimensions && Dimensions.environmentalHazards) {
-        Dimensions.environmentalHazards.forEach(h => {
-          if (h.type === 'sludge' && p.x > h.x && p.x < h.x + h.width && p.y > h.y && p.y < h.y + h.height) {
-            currentSpeed *= 0.55;
-            if (Math.random() < 0.04) this.damagePlayer(1, 'down');
+      const activeDim = window.State ? State.currentDimension : 'underground';
+      if (window.Dimensions && typeof Dimensions.getActiveHazards === 'function') {
+        const hazards = Dimensions.getActiveHazards(activeDim);
+        const hTypes = Dimensions.HAZARD_TYPES || {};
+        hazards.forEach(h => {
+          const def = hTypes[h.type];
+          if (def && p.x > h.x && p.x < h.x + h.width && p.y > h.y && p.y < h.y + h.height) {
+            currentSpeed *= (def.speedMult !== undefined ? def.speedMult : 1.0);
+            if (def.damage > 0 && Math.random() < (def.damageChance || 0)) {
+              this.damagePlayer(def.damage, def.knockDir || 'down');
+            }
           }
         });
       }
@@ -999,12 +781,10 @@ const Entities = {
           if (window.Combat && Combat.checkCollision(boxY, o)) colY = true;
         }
 
-        if (window.State && State.currentDimension === 'wasteland' && window.Dimensions && Dimensions.destructibleDoors) {
-          Dimensions.destructibleDoors.forEach(d => {
-            if (!d.shattered) {
-              if (window.Combat && Combat.checkCollision(boxX, d)) colX = true;
-              if (window.Combat && Combat.checkCollision(boxY, d)) colY = true;
-            }
+        if (window.State && window.Dimensions && typeof Dimensions.getActiveDestructibleDoors === 'function') {
+          Dimensions.getActiveDestructibleDoors(State.currentDimension, true).forEach(d => {
+            if (window.Combat && Combat.checkCollision(boxX, d)) colX = true;
+            if (window.Combat && Combat.checkCollision(boxY, d)) colY = true;
           });
         }
 
@@ -1032,7 +812,10 @@ const Entities = {
     }
 
     // Active Relic Ability: 808 Master Bus Halo Orbiting Strike
-    if (window.State && typeof State.hasRelicEquipped === 'function' && State.hasRelicEquipped('relic_master_bus_halo') && (State.currentDimension === 'wasteland' || State.currentDimension === 'horizon')) {
+    const inCombatDim = window.State && window.Dimensions && typeof Dimensions.isCombatDimension === 'function'
+      ? Dimensions.isCombatDimension(State.currentDimension)
+      : false;
+    if (window.State && typeof State.hasRelicEquipped === 'function' && State.hasRelicEquipped('relic_master_bus_halo') && inCombatDim) {
       p.haloHitTimer = (p.haloHitTimer || 0) + 1;
       if (p.haloHitTimer >= 20) {
         p.haloHitTimer = 0;
@@ -1067,36 +850,25 @@ const Entities = {
         }
       }
     }
-
-    // Safe-Zone Passive HP Regeneration (Bonfire, Rust Sanctuary, Euphoric Fountain)
-    if (window.State && this.isPointInSafeZone(p.x, p.y, State.currentDimension)) {
-      p.safeHealTimer = (p.safeHealTimer || 0) + 1;
-      if (p.safeHealTimer >= 18) {
-        p.safeHealTimer = 0;
-        if (State.userProfile && State.userProfile.hp < (State.userProfile.maxHp || 100)) {
-          State.userProfile.hp = Math.min(State.userProfile.maxHp || 100, State.userProfile.hp + 1);
-          if (typeof State.updateHud === 'function') State.updateHud();
-        }
-      }
-    }
   },
 
   updateHostileAI() {
-    if (!window.State || (State.currentDimension !== 'wasteland' && State.currentDimension !== 'horizon')) return;
+    if (!window.State || !window.Dimensions || typeof Dimensions.isCombatDimension !== 'function' || !Dimensions.isCombatDimension(State.currentDimension)) return;
     const activeDim = State.currentDimension;
     const p = this.player;
     const enemyDmgScale = this.getEnemyLevelScaleMult();
 
-    const obstacles = (window.Dimensions && typeof Dimensions.getActiveObstacles === 'function') 
-      ? Dimensions.getActiveObstacles() 
+    const obstacles = (typeof Dimensions.getActiveObstacles === 'function')
+      ? Dimensions.getActiveObstacles(activeDim)
       : [];
-    const doors = (activeDim === 'wasteland' && window.Dimensions && Dimensions.destructibleDoors) 
-      ? Dimensions.destructibleDoors.filter(d => !d.shattered) 
+    const doors = (typeof Dimensions.getActiveDestructibleDoors === 'function')
+      ? Dimensions.getActiveDestructibleDoors(activeDim, true)
       : [];
 
     const playerInSafeZone = this.isPointInSafeZone(p.x, p.y, activeDim);
-    const maxBoundX = activeDim === 'horizon' ? 5340 : 6340;
-    const maxBoundY = activeDim === 'horizon' ? 3940 : 4740;
+    const dimCfg = (window.State && State.DIMENSIONS && State.DIMENSIONS[activeDim]) ? State.DIMENSIONS[activeDim] : null;
+    const maxBoundX = (dimCfg ? dimCfg.width : 5400) - 60;
+    const maxBoundY = (dimCfg ? dimCfg.height : 4000) - 60;
 
     this.hostileNpcs.forEach(n => {
       if (!n.alive || (n.dim || 'wasteland') !== activeDim) return;
@@ -1333,7 +1105,8 @@ const Entities = {
               });
             } else if (wType === 'boss_nova') {
               if (window.Combat && Combat.enemyProjectiles) {
-                const novaCol = n.id === 'boss_chorus_valkyrie' ? '#facc15' : '#00f0ff';
+                const bTpl = this.BOSS_TEMPLATES[n.id];
+                const novaCol = (bTpl && bTpl.specialColor) || (n.id === 'boss_chorus_valkyrie' ? '#facc15' : '#00f0ff');
                 for (let k = 0; k < 10; k++) {
                   const a = (Math.PI * 2 * k) / 10 + (Date.now() * 0.002);
                   Combat.enemyProjectiles.push({
@@ -1348,7 +1121,8 @@ const Entities = {
               vx = Math.cos(wAng) * n.speed * 3.0;
               vy = Math.sin(wAng) * n.speed * 3.0;
               if (window.Combat && Combat.enemyProjectiles) {
-                const fanCol = n.id === 'boss_velvet_cherub' ? '#ec4899' : '#ff003c';
+                const bTpl = this.BOSS_TEMPLATES[n.id];
+                const fanCol = (bTpl && bTpl.specialColor) || (n.id === 'boss_velvet_cherub' ? '#ec4899' : '#ff003c');
                 for (let s = -0.5; s <= 0.5; s += 0.25) {
                   Combat.enemyProjectiles.push({
                     x: ncx, y: ncy,
@@ -1363,7 +1137,8 @@ const Entities = {
           // Starting New Attack Wind-Ups & Boss Signature Attacks
           if (n.tier === 'boss') {
             if (onScreen && dist < 500 && n.specialCooldown <= 0) {
-              if (n.id === 'boss_creator') {
+              const tpl = this.BOSS_TEMPLATES[n.id];
+              if (tpl && tpl.specialPattern === 'creator_multiphase') {
                 const ph = n.phase || 1;
                 n.specialCooldown = ph === 3 ? 115 : (ph === 2 ? 145 : 175);
                 // PHASE 1 PATTERN: Celestial Orbital Halo Strikes
@@ -1388,33 +1163,24 @@ const Entities = {
                   if (window.AudioEngine && typeof AudioEngine.playSfx === 'function') AudioEngine.playSfx('boss_warn');
                   [-0.35, 0.35].forEach(offsetAngle => {
                     Combat.telegraphs.push({
-                      dim: n.dim || 'horizon', type: 'rail_beam',
+                      dim: n.dim || activeDim, type: 'rail_beam',
                       x: ncx, y: ncy,
                       angle: angle + offsetAngle, length: 620, width: 38,
                       color: '#facc15', timer: 40, maxTimer: 40, damage: Math.round(scaledBossProjDmg * 1.35)
                     });
                   });
                 }
-              } else if (n.id === 'boss_drone_queen' || n.id === 'boss_chorus_valkyrie') {
-                n.specialCooldown = 190;
+              } else if (tpl && (tpl.specialPattern === 'boss_nova' || tpl.specialPattern === 'boss_fan')) {
+                n.specialCooldown = tpl.specialCooldown || 190;
                 if (window.AudioEngine && typeof AudioEngine.playSfx === 'function') AudioEngine.playSfx('boss_warn');
-                n.windupType = 'boss_nova';
-                n.windupTimer = 22;
-                n.windupMax = 22;
+                n.windupType = tpl.specialPattern;
+                n.windupTimer = tpl.specialWindup || (tpl.specialPattern === 'boss_nova' ? 22 : 20);
+                n.windupMax = n.windupTimer;
                 n.windupAngle = angle;
                 n.windupDamage = scaledBossProjDmg;
-                n.windupRadius = 85;
-              } else if (n.id === 'boss_blade_zero' || n.id === 'boss_velvet_cherub') {
-                n.specialCooldown = 190;
-                if (window.AudioEngine && typeof AudioEngine.playSfx === 'function') AudioEngine.playSfx('boss_warn');
-                n.windupType = 'boss_fan';
-                n.windupTimer = 20;
-                n.windupMax = 20;
-                n.windupAngle = angle;
-                n.windupDamage = scaledBossProjDmg;
-                n.windupRadius = 135;
+                n.windupRadius = tpl.specialRadius || (tpl.specialPattern === 'boss_nova' ? 85 : 135);
               } else if (window.Combat && typeof Combat.spawnBossTelegraph === 'function') {
-                n.specialCooldown = 190;
+                n.specialCooldown = (tpl && tpl.specialCooldown) || 190;
                 Combat.spawnBossTelegraph(n, pcx, pcy, scaledBossProjDmg);
               }
             }
@@ -1530,23 +1296,8 @@ const Entities = {
         item.y += ((p.y + p.height / 2) - item.y) * 0.18;
       }
       if (dist < 24) {
-        if (item.type === 'coin') {
-          if (window.State) State.addTokens(item.value);
-          if (window.AudioEngine && typeof AudioEngine.playSfx === 'function') AudioEngine.playSfx('coin');
-          if (window.State) State.showToast(`+${item.value} SOUND TOKENS! 🪙`);
-        } else if (item.type === 'rare_tape') {
-          if (window.State) {
-            State.addRareTape();
-            State.showToast(`RARE BATTLE CASSETTE ACQUIRED! (${State.userProfile.collectedRareTapes}/${State.RARE_TAPES_THRESHOLD}) 📼`);
-          }
-          if (window.AudioEngine && typeof AudioEngine.playSfx === 'function') AudioEngine.playSfx('win');
-        } else if (item.type === 'amber_vial') {
-          if (window.State) {
-            State.userProfile.amberVials = (State.userProfile.amberVials || 0) + 1;
-            State.save();
-            State.showToast("AMBER DROPPER VIAL ACQUIRED! (+1 VIAL [Q]) 🧪");
-          }
-          if (window.AudioEngine && typeof AudioEngine.playSfx === 'function') AudioEngine.playSfx('win');
+        if (window.WorldItems && typeof WorldItems.collectPickup === 'function') {
+          WorldItems.collectPickup(item, p);
         }
         this.lootPickups.splice(i, 1);
       }

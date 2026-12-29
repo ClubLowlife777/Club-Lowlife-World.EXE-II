@@ -79,7 +79,7 @@ const GameCatalogs = {
     underground: { name: "UNDERGROUND NIGHT SHIFT", width: 2400, height: 1200, defaultSpawn: { x: 350, y: 750 } },
     retrocade: { name: "NIRVANA (RETROCADE)", width: 2400, height: 1200, defaultSpawn: { x: 1200, y: 750 } },
     wasteland: { name: "THE CORRUPTION", width: 6400, height: 4800, defaultSpawn: { x: 650, y: 1100 } },
-    horizon: { name: "THE END NIRVANA", width: 5400, height: 4000, defaultSpawn: { x: 2700, y: 3680 } }
+    horizon: { name: "THE END NIRVANA", width: 5400, height: 4000, defaultSpawn: { x: 2700, y: 3680 }, requiresTapes: 100 }
   },
 
   // Level Milestone Skin Map

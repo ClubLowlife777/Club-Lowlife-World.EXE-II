@@ -67,7 +67,7 @@ const RhythmFloor = {
     this.laneFlashes = [0, 0, 0, 0];
     this.judgments = [];
     this.elapsedMs = 0;
-    this.nextSpawnMs = 700;
+    this.nextSpawnMs = 900;
     this.gameOver = false;
     this.rewardsPaid = false;
     this._lastFrameTime = performance.now();
@@ -158,10 +158,10 @@ const RhythmFloor = {
       }
     }
 
-    if (bestIdx >= 0 && bestDist <= 54) {
+    if (bestIdx >= 0 && bestDist <= 56) {
       const note = this.notes[bestIdx];
       note.hit = true;
-      const isPerfect = bestDist <= 22;
+      const isPerfect = bestDist <= 24;
       this.combo++;
       if (this.combo > this.maxCombo) this.maxCombo = this.combo;
       const mult = 1 + Math.min(4, Math.floor(this.combo / 10));
@@ -200,20 +200,20 @@ const RhythmFloor = {
 
     this.elapsedMs += dtMs;
     const beatMs = (60 / this.bpm) * 1000;
-    const stepMs = beatMs / 2; // Eighth-note rhythm grid
+    const stepMs = beatMs; // Quarter-note on-beat rhythm grid (smooth & readable)
 
-    while (this.elapsedMs >= this.nextSpawnMs && this.elapsedMs < this.songDurationMs - 1400) {
+    while (this.elapsedMs >= this.nextSpawnMs && this.elapsedMs < this.songDurationMs - 1800) {
       const lane = Math.floor(Math.random() * 4);
       this.notes.push({ lane, y: 40, hit: false });
       // Occasional chord double on beat
-      if (Math.random() < 0.22) {
+      if (Math.random() < 0.14) {
         const lane2 = (lane + 1 + Math.floor(Math.random() * 3)) % 4;
         this.notes.push({ lane: lane2, y: 40, hit: false });
       }
       this.nextSpawnMs += stepMs;
     }
 
-    const speedPxPerMs = 0.29;
+    const speedPxPerMs = 0.18;
     for (let i = this.notes.length - 1; i >= 0; i--) {
       const n = this.notes[i];
       n.y += speedPxPerMs * dtMs;

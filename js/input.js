@@ -510,11 +510,12 @@ const Input = {
       }
     }
 
-    if (dim === 'wasteland' && Dimensions.destructibleDoors) {
-      for (let d of Dimensions.destructibleDoors) {
-        if (!d.shattered && checkOverlap(pBox, d)) {
-          pushCandidate('door', d, `BYPASS ${d.label} [50🪙] OR HOLD [K]`, 0);
-        }
+    const activeDoors = (typeof Dimensions.getActiveDestructibleDoors === 'function')
+      ? Dimensions.getActiveDestructibleDoors(dim, true)
+      : [];
+    for (let d of activeDoors) {
+      if (checkOverlap(pBox, d)) {
+        pushCandidate('door', d, `BYPASS ${d.label} [50🪙] OR HOLD [K]`, 0);
       }
     }
 

@@ -7,9 +7,12 @@
 function draw() {
   _frameNow = Date.now();
   const dim = (window.State && State.currentDimension) ? State.currentDimension : 'underground';
+  const area = (typeof Dimensions !== 'undefined' && typeof Dimensions.getArea === 'function')
+    ? Dimensions.getArea(dim)
+    : null;
 
-  // Opaque viewport backdrop fill (replaces clearRect + 30M-px world background fills)
-  ctx.fillStyle = dim === 'underground' ? '#23304c' : (dim === 'retrocade' ? '#351d54' : (dim === 'horizon' ? '#581c87' : '#283448'));
+  // Opaque viewport backdrop fill (data-driven per area)
+  ctx.fillStyle = (area && area.backdropColor) ? area.backdropColor : '#23304c';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
   ctx.save();
@@ -27,10 +30,10 @@ function draw() {
   ctx.scale(zoom, zoom);
   ctx.translate(-camera.x + shakeX + (camera.kickX || 0), -camera.y + shakeY + (camera.kickY || 0));
 
-  if (dim === 'underground') drawUnderground();
-  else if (dim === 'retrocade') drawRetrocade();
-  else if (dim === 'horizon') drawHorizon();
-  else drawWasteland();
+  const renderFn = (window.DIMENSION_RENDERERS && typeof window.DIMENSION_RENDERERS[dim] === 'function')
+    ? window.DIMENSION_RENDERERS[dim]
+    : (typeof drawGenericCustomArea === 'function' ? drawGenericCustomArea : drawUnderground);
+  renderFn(dim);
 
   drawDimensionLighting(dim);
 
@@ -41,9 +44,10 @@ function draw() {
     ctx.fillRect(0, 0, canvas.width, canvas.height);
   }
 
-  if (dim === 'wasteland') {
+  const weather = (area && area.weatherType) ? area.weatherType : 'dust';
+  if (weather === 'rain') {
     drawRainOverlay();
-  } else if (dim === 'horizon') {
+  } else if (weather === 'sky_particles') {
     drawNirvanaSkyParticles();
   } else {
     drawAmbientDustOverlay(dim);

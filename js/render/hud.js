@@ -4,7 +4,10 @@
  */
 
 function drawOffscreenThreatIndicators(dim) {
-  if ((dim !== 'wasteland' && dim !== 'horizon') || !window.Entities || !Entities.player || !Entities.hostileNpcs) return;
+  const isCombat = window.Dimensions && typeof Dimensions.isCombatDimension === 'function'
+    ? Dimensions.isCombatDimension(dim)
+    : false;
+  if (!isCombat || !window.Entities || !Entities.player || !Entities.hostileNpcs) return;
 
   const headerBottom = cachedHeaderHeight + 14;
   const padX = 22;
@@ -257,13 +260,14 @@ function drawTacticalRadar(dim) {
     ctx.strokeRect(rx, ry, radarW, radarH);
   }
 
-  // Dynamic Destructible Doors in Wasteland (Orange)
-  if (dim === 'wasteland' && window.Dimensions && Dimensions.destructibleDoors) {
+  // Dynamic Destructible Doors (Orange)
+  const radarDoors = (window.Dimensions && typeof Dimensions.getActiveDestructibleDoors === 'function')
+    ? Dimensions.getActiveDestructibleDoors(dim, true)
+    : [];
+  if (radarDoors.length > 0) {
     ctx.fillStyle = '#f97316';
-    Dimensions.destructibleDoors.forEach(d => {
-      if (!d.shattered) {
-        ctx.fillRect(rx + d.x * sx - 1, ry + d.y * sy - 1, Math.max(2.5, d.width * sx), Math.max(2.5, d.height * sy));
-      }
+    radarDoors.forEach(d => {
+      ctx.fillRect(rx + d.x * sx - 1, ry + d.y * sy - 1, Math.max(2.5, d.width * sx), Math.max(2.5, d.height * sy));
     });
   }
 
@@ -299,7 +303,10 @@ function drawTacticalRadar(dim) {
   }
 
   // 6. Hostiles, Quest Targets & World Bosses (fast fillRect dots)
-  if (Entities.hostileNpcs && (dim === 'wasteland' || dim === 'horizon')) {
+  const radarIsCombat = window.Dimensions && typeof Dimensions.isCombatDimension === 'function'
+    ? Dimensions.isCombatDimension(dim)
+    : false;
+  if (Entities.hostileNpcs && radarIsCombat) {
     const hns = Entities.hostileNpcs;
     for (let i = 0; i < hns.length; i++) {
       const n = hns[i];

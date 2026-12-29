@@ -753,17 +753,17 @@ const State = {
       AudioEngine.playSfx('dash');
     }
     const tapes = (this.userProfile && this.userProfile.collectedRareTapes) || 0;
-    const horizonUnlocked = tapes >= this.RARE_TAPES_THRESHOLD;
-
-    if (this.currentDimension === 'underground') {
-      this.switchDimension('retrocade', 1200, 750);
-    } else if (this.currentDimension === 'retrocade') {
-      this.switchDimension('wasteland', 650, 1100);
-    } else if (this.currentDimension === 'wasteland' && horizonUnlocked) {
-      this.switchDimension('horizon', 2700, 3680);
-    } else {
-      this.switchDimension('underground', 350, 750);
-    }
+    const keys = Object.keys(this.DIMENSIONS || {});
+    const unlocked = keys.filter(k => {
+      const cfg = this.DIMENSIONS[k];
+      return cfg && (!cfg.requiresTapes || tapes >= cfg.requiresTapes);
+    });
+    if (unlocked.length === 0) return;
+    const curIdx = unlocked.indexOf(this.currentDimension);
+    const nextKey = unlocked[(curIdx + 1) % unlocked.length];
+    const nextCfg = this.DIMENSIONS[nextKey];
+    const spawn = (nextCfg && nextCfg.defaultSpawn) ? nextCfg.defaultSpawn : { x: 350, y: 750 };
+    this.switchDimension(nextKey, spawn.x, spawn.y);
   },
 
   _toastTimer: null,

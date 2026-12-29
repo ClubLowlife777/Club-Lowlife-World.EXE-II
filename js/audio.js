@@ -15,6 +15,7 @@ const AudioEngine = {
   analyser: null,
   freqData: null,
   bgmAudioEl: null,
+  bgmMediaSource: null,
   bgmStepIndex: 0, // 0..127 (8-bar 16th-note loop from official DANCING MIDI stems)
   bgmTimer: null,
   bgmTempo: 130,
@@ -28,29 +29,22 @@ const AudioEngine = {
     spatialAuto: false
   },
 
-  // Track Catalog: 8-Bit Masters (Punchy Club Mix) + Authentic NES Chiptune Versions
+  // Track Catalog: 8-Bit Masters (Punchy Club Mix) + Pure Synth
   TRACK_CATALOG: {
     dancing_master: { title: '"DANCING" (8-BIT MASTER)',      src: 'assets/audio/dancing_8bit_master.m4a',      tempo: 130, rate: 1.0, synthMix: 0.15 },
-    dancing_nes:    { title: '"DANCING" (NES VERSION)',       src: 'assets/audio/dancing_nes.m4a',              tempo: 130, rate: 1.0, synthMix: 0.25 },
     dancing_synth:  { title: '"DANCING" (PURE NES SYNTH)',    src: null,                                        tempo: 130, rate: 1.0, synthMix: 1.00 },
 
     t777_master:    { title: '"777 HIGHS" (8-BIT MASTER)',     src: 'assets/audio/777_8bit_master.m4a',          tempo: 136, rate: 1.0, synthMix: 0.15 },
-    t777_nes:       { title: '"777 HIGHS" (NES VERSION)',      src: 'assets/audio/777_nes.m4a',                  tempo: 136, rate: 1.0, synthMix: 0.25 },
 
     martian_master: { title: '"MARTIAN UNIV" (8-BIT MASTER)',  src: 'assets/audio/martian_uni_8bit_master.m4a',  tempo: 140, rate: 1.0, synthMix: 0.15 },
-    martian_nes:    { title: '"MARTIAN UNIV" (NES VERSION)',   src: 'assets/audio/martian_uni_nes.m4a',          tempo: 140, rate: 1.0, synthMix: 0.25 },
 
     hold_master:    { title: '"HOLD ME DOWN" (8-BIT MASTER)',  src: 'assets/audio/hold_me_down_8bit_master.m4a', tempo: 139, rate: 1.0, synthMix: 0.15 },
-    hold_nes:       { title: '"HOLD ME DOWN" (NES VERSION)',   src: 'assets/audio/hold_me_down_nes.m4a',         tempo: 139, rate: 1.0, synthMix: 0.25 },
 
     mobb_master:    { title: '"MOBB" (8-BIT MASTER)',          src: 'assets/audio/mobb_8bit_master.m4a',         tempo: 140, rate: 1.0, synthMix: 0.15 },
-    mobb_nes:       { title: '"MOBB" (NES VERSION)',           src: 'assets/audio/mobb_nes.m4a',                 tempo: 140, rate: 1.0, synthMix: 0.25 },
 
     galaga_master:  { title: '"GALAGA" (8-BIT MASTER)',        src: 'assets/audio/galaga_8bit_master.m4a',       tempo: 142, rate: 1.0, synthMix: 0.15 },
-    galaga_nes:     { title: '"GALAGA" (NES VERSION)',         src: 'assets/audio/galaga_nes.m4a',               tempo: 142, rate: 1.0, synthMix: 0.25 },
 
     geeked_master:  { title: '"GEEKED" (8-BIT MASTER)',        src: 'assets/audio/geeked_8bit_master.m4a',       tempo: 148, rate: 1.0, synthMix: 0.15 },
-    geeked_nes:     { title: '"GEEKED" (NES VERSION)',         src: 'assets/audio/geeked_nes.m4a',               tempo: 148, rate: 1.0, synthMix: 0.25 },
 
     vip_techno:     { title: '"DANCING" (138 BPM VIP TECHNO)', src: 'assets/audio/dancing_8bit_master.m4a',      tempo: 138, rate: 1.06, synthMix: 0.36 }
   },
@@ -139,11 +133,38 @@ const AudioEngine = {
         this.bgmAudioEl.preload = 'auto';
       }
 
+      if (this.ctx && this.bgmAudioEl && !this.bgmMediaSource && typeof this.ctx.createMediaElementSource === 'function') {
+        try {
+          this.bgmMediaSource = this.ctx.createMediaElementSource(this.bgmAudioEl);
+          this.bgmMediaSource.connect(this.subBoostFilter || this.lowPassFilter || this.analyser || this.ctx.destination);
+        } catch (mediaErr) {
+          console.warn("MediaElementSource link skipped:", mediaErr);
+        }
+      }
+
       if (this.ctx && this.ctx.state === 'suspended') {
         await this.ctx.resume();
       }
     } catch (e) {
       console.warn("AudioContext init error:", e);
+    }
+  },
+
+  shouldRunSynth(version = this.bgmVersion) {
+    const cfg = this.TRACK_CATALOG[version];
+    if (!cfg) return false;
+    if (!cfg.src) return true;
+    const isDancingVariant = version === 'dancing_master' || version === 'vip_techno';
+    return !!(this.studioMix.chiptuneBoost && isDancingVariant);
+  },
+
+  stopSynthLoop() {
+    if (this.bgmTimer) {
+      clearInterval(this.bgmTimer);
+      this.bgmTimer = null;
+    }
+    if (this.bgmMasterGain && this.ctx) {
+      this.bgmMasterGain.gain.setValueAtTime(0, this.ctx.currentTime);
     }
   },
 
@@ -198,7 +219,12 @@ const AudioEngine = {
     cache.subEnergy = Math.min(1, subRaw * 1.55);
     cache.midHighEnergy = Math.min(1, midHighRaw * 1.65);
     cache.isVip = isVip;
-    cache.onBeat = (this.bgmStepIndex % 4 === 0) || subRaw > 0.42;
+    if (!this.shouldRunSynth() && this.bgmAudioEl && !this.bgmAudioEl.paused) {
+      const beatDur = 60 / (this.bgmTempo || 130);
+      cache.onBeat = ((this.bgmAudioEl.currentTime || 0) % beatDur) < 0.09 || subRaw > 0.42;
+    } else {
+      cache.onBeat = (this.bgmStepIndex % 4 === 0) || subRaw > 0.42;
+    }
     return cache;
   },
 
@@ -208,10 +234,7 @@ const AudioEngine = {
       this.isBgmPlaying = false;
       const icon = document.getElementById('bgmPlayIcon');
       if (icon) icon.innerHTML = '<path d="M8 5v14l11-7z"/>';
-      if (this.bgmTimer) {
-        clearInterval(this.bgmTimer);
-        this.bgmTimer = null;
-      }
+      this.stopSynthLoop();
       if (this.bgmAudioEl) {
         this.bgmAudioEl.pause();
       }
@@ -250,10 +273,7 @@ const AudioEngine = {
       }
     } else {
       if (icon) icon.innerHTML = '<path d="M8 5v14l11-7z"/>';
-      if (this.bgmTimer) {
-        clearInterval(this.bgmTimer);
-        this.bgmTimer = null;
-      }
+      this.stopSynthLoop();
       if (this.bgmAudioEl) {
         this.bgmAudioEl.pause();
       }
@@ -265,7 +285,7 @@ const AudioEngine = {
 
   startBgmLoop() {
     if (!this.ctx) return;
-    if (this.bgmTimer) clearInterval(this.bgmTimer);
+    this.stopSynthLoop();
 
     const cfg = this.TRACK_CATALOG[this.bgmVersion] || this.TRACK_CATALOG.dancing_master;
     this.bgmTempo = cfg.tempo || 130;
@@ -274,43 +294,52 @@ const AudioEngine = {
     const trackLabel = document.getElementById('activeTrackName');
     if (trackLabel) trackLabel.innerText = cfg.title;
 
-    // Start 8-Bit Remastered Audio Track if available
+    // Start 8-Bit Remastered Audio Track if available; otherwise pause & clear it
     if (this.bgmAudioEl) {
       if (cfg.src) {
         const currentSrc = this.bgmAudioEl.getAttribute('data-src');
         if (currentSrc !== cfg.src) {
+          this.bgmAudioEl.pause();
           this.bgmAudioEl.src = cfg.src;
           this.bgmAudioEl.setAttribute('data-src', cfg.src);
           this.bgmAudioEl.currentTime = 0;
         }
         this.bgmAudioEl.playbackRate = cfg.rate || 1.0;
-        this.bgmAudioEl.volume = 0.85;
+        this.bgmAudioEl.volume = this.studioMix.clubDoorFilter ? 0.56 : 0.85;
         this.bgmAudioEl.play().catch(() => {
-          // If audio file isn't loaded yet, 8-bit MIDI synth carries the full mix
+          // If playback is blocked or fails, do not bleed the unrelated synth layer
         });
       } else {
         this.bgmAudioEl.pause();
+        this.bgmAudioEl.removeAttribute('data-src');
+        this.bgmAudioEl.currentTime = 0;
       }
     }
 
-    // Adjust Web Audio 8-Bit Chiptune Synth Layer Gain (0.28 when layered with master, 0.45 in Pure 8-Bit mode)
+    // Run 6-channel DANCING MIDI synth ONLY in Pure NES Synth mode or explicit chiptuneBoost on DANCING variants
+    const runSynth = this.shouldRunSynth();
     if (this.bgmMasterGain && this.ctx) {
-      const targetGain = cfg.src ? (cfg.synthMix || 0.25) : 0.44;
+      const targetGain = runSynth
+        ? (cfg.src ? Math.min(0.55, (cfg.synthMix || 0.20) + 0.22) : 0.44)
+        : 0;
       this.bgmMasterGain.gain.setValueAtTime(targetGain, this.ctx.currentTime);
     }
 
-    const stepIntervalMs = (60 / this.bgmTempo / 4) * 1000;
-    this.bgmTimer = setInterval(() => {
-      this.playBgmStep();
-      this.bgmStepIndex = (this.bgmStepIndex + 1) % 128;
-    }, stepIntervalMs);
+    if (runSynth) {
+      this.bgmStepIndex = 0;
+      const stepIntervalMs = (60 / this.bgmTempo / 4) * 1000;
+      this.bgmTimer = setInterval(() => {
+        this.playBgmStep();
+        this.bgmStepIndex = (this.bgmStepIndex + 1) % 128;
+      }, stepIntervalMs);
+    }
   },
 
   // =========================================================================
   // 6-CHANNEL 8-BIT CHIPTUNE SYNTHESIZER (OFFICIAL "DANCING" MIDI ARRANGEMENT)
   // =========================================================================
   playBgmStep() {
-    if (!this.ctx || !this.isBgmPlaying) return;
+    if (!this.ctx || !this.isBgmPlaying || !this.shouldRunSynth()) return;
     if (this.ctx.state === 'suspended') {
       this.ctx.resume();
       return;
@@ -558,9 +587,20 @@ const AudioEngine = {
       this.bgmAudioEl.volume = audioVol;
     }
     if (this.bgmMasterGain) {
-      const baseGain = cfg.src ? (cfg.synthMix || 0.20) : 0.44;
-      const targetGain = this.studioMix.chiptuneBoost ? Math.min(0.55, baseGain + 0.22) : baseGain;
-      this.bgmMasterGain.gain.setValueAtTime(targetGain, now);
+      const runSynth = this.shouldRunSynth();
+      if (runSynth) {
+        const targetGain = cfg.src ? Math.min(0.55, (cfg.synthMix || 0.20) + 0.22) : 0.44;
+        this.bgmMasterGain.gain.setValueAtTime(targetGain, now);
+        if (this.isBgmPlaying && !this.bgmTimer) {
+          const stepIntervalMs = (60 / (this.bgmTempo || 130) / 4) * 1000;
+          this.bgmTimer = setInterval(() => {
+            this.playBgmStep();
+            this.bgmStepIndex = (this.bgmStepIndex + 1) % 128;
+          }, stepIntervalMs);
+        }
+      } else {
+        this.stopSynthLoop();
+      }
     }
   },
 

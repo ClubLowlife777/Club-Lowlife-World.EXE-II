@@ -326,16 +326,11 @@ function openDiscographyModal(showModal = true) {
           ${linkButtons}
           ${item.id === 'dancing'
             ? `<button onclick="if(window.AudioEngine) AudioEngine.setTrackBgm('dancing_master')" class="px-2 py-1 bg-neutral-800 text-[#00f0ff] font-cyber text-[9px] rounded active:scale-95 transition">▶ 8-BIT MASTER</button>
-               <button onclick="if(window.AudioEngine) AudioEngine.setTrackBgm('dancing_nes')" class="px-2 py-1 bg-neutral-800 text-amber-400 font-cyber text-[9px] rounded active:scale-95 transition">▶ NES VERSION</button>
                <button onclick="if(window.AudioEngine) AudioEngine.setTrackBgm('dancing_synth')" class="px-2 py-1 bg-neutral-800 text-pink-400 font-cyber text-[9px] rounded active:scale-95 transition">▶ PURE SYNTH</button>`
             : `<button onclick="if(window.AudioEngine) AudioEngine.setTrackBgm('t777_master')" class="px-2 py-1 bg-neutral-800 text-[#00f0ff] font-cyber text-[9px] rounded active:scale-95 transition">▶ 777 (8-BIT)</button>
-               <button onclick="if(window.AudioEngine) AudioEngine.setTrackBgm('t777_nes')" class="px-2 py-1 bg-neutral-800 text-amber-400 font-cyber text-[9px] rounded active:scale-95 transition">▶ 777 (NES)</button>
                <button onclick="if(window.AudioEngine) AudioEngine.setTrackBgm('martian_master')" class="px-2 py-1 bg-neutral-800 text-[#00f0ff] font-cyber text-[9px] rounded active:scale-95 transition">▶ MARTIAN (8-BIT)</button>
-               <button onclick="if(window.AudioEngine) AudioEngine.setTrackBgm('martian_nes')" class="px-2 py-1 bg-neutral-800 text-amber-400 font-cyber text-[9px] rounded active:scale-95 transition">▶ MARTIAN (NES)</button>
                <button onclick="if(window.AudioEngine) AudioEngine.setTrackBgm('hold_master')" class="px-2 py-1 bg-neutral-800 text-purple-300 font-cyber text-[9px] rounded active:scale-95 transition">▶ HOLD (8-BIT)</button>
-               <button onclick="if(window.AudioEngine) AudioEngine.setTrackBgm('hold_nes')" class="px-2 py-1 bg-neutral-800 text-purple-400 font-cyber text-[9px] rounded active:scale-95 transition">▶ HOLD (NES)</button>
-               <button onclick="if(window.AudioEngine) AudioEngine.setTrackBgm('mobb_master')" class="px-2 py-1 bg-neutral-800 text-emerald-300 font-cyber text-[9px] rounded active:scale-95 transition">▶ MOBB (8-BIT)</button>
-               <button onclick="if(window.AudioEngine) AudioEngine.setTrackBgm('mobb_nes')" class="px-2 py-1 bg-neutral-800 text-emerald-400 font-cyber text-[9px] rounded active:scale-95 transition">▶ MOBB (NES)</button>`}
+               <button onclick="if(window.AudioEngine) AudioEngine.setTrackBgm('mobb_master')" class="px-2 py-1 bg-neutral-800 text-emerald-300 font-cyber text-[9px] rounded active:scale-95 transition">▶ MOBB (8-BIT)</button>`}
         </div>
       </div>
     `;

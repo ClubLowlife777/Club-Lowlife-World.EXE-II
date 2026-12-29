@@ -225,114 +225,18 @@ const Combat = {
     return this.getStyleRankInfo().mult;
   },
 
-  triggerHitStop(frames = 2) {
-    this.hitStopFrames = Math.max(this.hitStopFrames, frames);
+  abilities: {},
+
+  registerAbility(id, fn) {
+    if (!id || typeof fn !== 'function') return false;
+    this.abilities[id] = fn;
+    return true;
   },
 
-  triggerSlowMo(frames = 14) {
-    this.slowMoFrames = Math.max(this.slowMoFrames, frames);
-  },
-
-  spawnGroundDecal(x, y, kind = 'scorch', color = '#00f0ff', radius = 22, angle = 0) {
-    this.groundDecals.push({
-      x, y, kind, color,
-      radius: Math.max(10, radius),
-      angle: angle || Math.random() * Math.PI * 2,
-      life: 360,
-      maxLife: 360
-    });
-    while (this.groundDecals.length > 24) this.groundDecals.shift();
-  },
-
-  spawnDebris(x, y, color = '#00f0ff', count = 8, baseAngle = null) {
-    for (let i = 0; i < count; i++) {
-      const ang = baseAngle !== null
-        ? baseAngle + (Math.random() - 0.5) * 1.6
-        : Math.random() * Math.PI * 2;
-      const spd = 2.2 + Math.random() * 5.2;
-      this.debrisShards.push({
-        x, y,
-        z: 4 + Math.random() * 6,
-        vx: Math.cos(ang) * spd,
-        vy: Math.sin(ang) * spd,
-        vz: 2.2 + Math.random() * 3.2,
-        size: 2.2 + Math.random() * 2.6,
-        rot: Math.random() * Math.PI * 2,
-        vrot: (Math.random() - 0.5) * 0.42,
-        color: i % 3 === 0 ? '#ffffff' : color,
-        bounces: 0,
-        life: 42 + Math.floor(Math.random() * 18),
-        maxLife: 60
-      });
-    }
-    while (this.debrisShards.length > 36) this.debrisShards.shift();
-  },
-
-  lungePlayer(dir, distPx = 6) {
-    if (!window.Entities || !Entities.player || !distPx) return;
-    const p = Entities.player;
-    let dx = 0, dy = 0;
-    if (dir === 'up') dy = -1;
-    else if (dir === 'down') dy = 1;
-    else if (dir === 'left') dx = -1;
-    else if (dir === 'right') dx = 1;
-    else return;
-
-    const obstacles = (window.Dimensions && typeof Dimensions.getActiveObstacles === 'function')
-      ? Dimensions.getActiveObstacles()
-      : [];
-    const doors = (window.State && State.currentDimension === 'wasteland' && window.Dimensions && Dimensions.destructibleDoors)
-      ? Dimensions.destructibleDoors.filter(d => !d.shattered)
-      : [];
-    const cfg = (window.State && State.DIMENSIONS) ? State.DIMENSIONS[State.currentDimension] : null;
-
-    const stepX = dx * distPx;
-    const stepY = dy * distPx;
-    const boxX = { x: p.x + stepX, y: p.y, width: p.width, height: p.height };
-    const boxY = { x: p.x, y: p.y + stepY, width: p.width, height: p.height };
-    let blockedX = false, blockedY = false;
-    for (let o of obstacles) {
-      if (this.checkCollision(boxX, o)) blockedX = true;
-      if (this.checkCollision(boxY, o)) blockedY = true;
-    }
-    for (let d of doors) {
-      if (this.checkCollision(boxX, d)) blockedX = true;
-      if (this.checkCollision(boxY, d)) blockedY = true;
-    }
-    if (!blockedX) p.x += stepX;
-    if (!blockedY) p.y += stepY;
-    if (cfg) {
-      p.x = Math.max(10, Math.min(cfg.width - p.width - 10, p.x));
-      p.y = Math.max(10, Math.min(cfg.height - p.height - 10, p.y));
-    }
-  },
-
-  spawnHitSparks(x, y, color = '#00f0ff', count = 12, baseAngle = null) {
-    for (let i = 0; i < count; i++) {
-      const angle = baseAngle !== null
-        ? baseAngle + (Math.random() - 0.5) * 1.4
-        : Math.random() * Math.PI * 2;
-      const speed = 3 + Math.random() * 8.5;
-      this.particles.push({
-        x, y,
-        vx: Math.cos(angle) * speed,
-        vy: Math.sin(angle) * speed,
-        len: 6 + Math.random() * 10,
-        size: 1.8 + Math.random() * 2.2,
-        color: i % 3 === 0 ? '#ffffff' : color,
-        life: 12 + Math.floor(Math.random() * 10),
-        maxLife: 22
-      });
-    }
-    while (this.particles.length > 48) this.particles.shift();
-    this.impactFlashes.push({
-      x, y,
-      color,
-      radius: 18 + Math.random() * 10,
-      angle: Math.random() * Math.PI,
-      life: 7,
-      maxLife: 7
-    });
+  useAbility(id, ...args) {
+    const fn = this.abilities[id];
+    if (typeof fn === 'function') return fn(...args);
+    return false;
   },
 
   checkCollision(r1, r2) {
@@ -345,521 +249,6 @@ const Combat = {
     );
   },
 
-  // =========================================================================
-  // DASH AIM-ASSIST & MULTI-TARGET ZIP-CHAIN HELPERS
-  // =========================================================================
-  hasClearDashPath(x0, y0, x1, y1) {
-    const activeObs = (window.Dimensions && typeof Dimensions.getActiveObstacles === 'function')
-      ? Dimensions.getActiveObstacles()
-      : [];
-    const doors = (window.State && State.currentDimension === 'wasteland' && window.Dimensions && Dimensions.destructibleDoors)
-      ? Dimensions.destructibleDoors.filter(d => !d.shattered)
-      : [];
-    const sampleTs = [0.25, 0.5, 0.75, 0.92];
-    for (let i = 0; i < sampleTs.length; i++) {
-      const t = sampleTs[i];
-      const bx = x0 + (x1 - x0) * t - 9;
-      const by = y0 + (y1 - y0) * t - 12;
-      const box = { x: bx, y: by, width: 18, height: 24 };
-      for (let j = 0; j < activeObs.length; j++) {
-        if (this.checkCollision(box, activeObs[j])) return false;
-      }
-      for (let j = 0; j < doors.length; j++) {
-        if (this.checkCollision(box, doors[j])) return false;
-      }
-    }
-    return true;
-  },
-
-  findDashAssistTarget(aimDx, aimDy, hasMoveInput, isChainActive) {
-    if (!window.Entities || !Entities.player) return null;
-    const p = Entities.player;
-    const px = p.x + (p.width || 26) / 2;
-    const py = p.y + (p.height || 38) / 2;
-    const activeDim = window.State ? State.currentDimension : 'underground';
-    const hasPhaseBlade = (window.State && typeof State.hasRelicEquipped === 'function' && State.hasRelicEquipped('relic_phase_blade'));
-    const maxRange = hasPhaseBlade ? 215 : 195;
-
-    let aimLen = Math.hypot(aimDx, aimDy);
-    let ux = aimDx, uy = aimDy;
-    if (aimLen < 0.05) {
-      if (p.direction === 'up') { ux = 0; uy = -1; }
-      else if (p.direction === 'down') { ux = 0; uy = 1; }
-      else if (p.direction === 'left') { ux = -1; uy = 0; }
-      else if (p.direction === 'right') { ux = 1; uy = 0; }
-      else { ux = 0; uy = 1; }
-    } else {
-      ux /= aimLen;
-      uy /= aimLen;
-    }
-
-    const candidates = [];
-    if ((activeDim === 'wasteland' || activeDim === 'horizon') && Entities.hostileNpcs) {
-      for (let i = 0; i < Entities.hostileNpcs.length; i++) {
-        const n = Entities.hostileNpcs[i];
-        if (!n.alive || (n.dim || 'wasteland') !== activeDim) continue;
-        candidates.push(n);
-      }
-    } else if (activeDim === 'underground' && Entities.trainingDummies) {
-      for (let i = 0; i < Entities.trainingDummies.length; i++) {
-        candidates.push(Entities.trainingDummies[i]);
-      }
-    }
-
-    const minDot = hasMoveInput ? 0.38 : (isChainActive ? -0.85 : -0.25);
-    let best = null;
-    let bestScore = -Infinity;
-
-    for (let i = 0; i < candidates.length; i++) {
-      const cand = candidates[i];
-      const cx = cand.x + (cand.width || 28) / 2;
-      const cy = cand.y + (cand.height || 34) / 2;
-      const vx = cx - px;
-      const vy = cy - py;
-      const dist = Math.hypot(vx, vy);
-      if (dist < 8 || dist > maxRange) continue;
-
-      const nx = vx / dist;
-      const ny = vy / dist;
-      const dot = nx * ux + ny * uy;
-      if (dot < minDot && (hasMoveInput || dist >= 125)) continue;
-      if (!this.hasClearDashPath(px, py, cx, cy)) continue;
-
-      const freshBonus = (cand.id !== this.lastDashTargetId) ? 0.55 : -0.25;
-      const windupBonus = (cand.windupTimer > 0) ? 0.20 : 0;
-      const score = ((dot + 1) * 0.85) + (1 - dist / maxRange) * 0.95 + freshBonus + windupBonus;
-      if (score > bestScore) {
-        bestScore = score;
-        best = {
-          target: cand,
-          id: cand.id,
-          x: cx,
-          y: cy,
-          dx: nx,
-          dy: ny,
-          dist,
-          score,
-          isChain: isChainActive
-        };
-      }
-    }
-    return best;
-  },
-
-  getPreviewDashTarget() {
-    const now = Date.now();
-    if (this.ultCutsceneTimer > 0) return null;
-    if (this.dashCooldown - now > 220) return null;
-    if (!window.Entities || !Entities.player) return null;
-
-    let dx = 0, dy = 0, hasMoveInput = false;
-    if (window.Input && typeof Input.getMovementVector === 'function') {
-      const vec = Input.getMovementVector();
-      dx = vec.x;
-      dy = vec.y;
-      hasMoveInput = Math.hypot(dx, dy) >= 0.1;
-    }
-    const isChainActive = this.dashChainCount > 0 && now <= this.dashChainWindowUntil;
-    return this.findDashAssistTarget(dx, dy, hasMoveInput, isChainActive);
-  },
-
-  // =========================================================================
-  // PHASE DASH ([Space] / Touch Button) WITH ZIP-THROUGH DAMAGE & PERFECT DODGE
-  // =========================================================================
-  triggerDash() {
-    const now = Date.now();
-    if (now < this.dashCooldown) return;
-    if (this.ultCutsceneTimer > 0) return;
-    if (!window.Entities || !Entities.player) return;
-
-    if (now > this.dashChainWindowUntil) {
-      this.dashChainCount = 0;
-      this.lastDashTargetId = null;
-    }
-
-    const p = Entities.player;
-    const palette = this.getActiveSkinPalette();
-    const hasPhaseBlade = (window.State && typeof State.hasRelicEquipped === 'function' && State.hasRelicEquipped('relic_phase_blade'));
-    const hasVampireLimiter = (window.State && typeof State.hasRelicEquipped === 'function' && State.hasRelicEquipped('relic_vampire_limiter'));
-    const isHypercharged = (window.State && State.userProfile && State.userProfile.hyperchargeTimer > 0);
-
-    const activeCooldownMs = hasVampireLimiter ? 560 : this.DASH_COOLDOWN_MS;
-    this.dashCooldown = now + activeCooldownMs;
-
-    if (window.AudioEngine && typeof AudioEngine.playSfx === 'function') {
-      AudioEngine.playSfx('dash');
-    }
-
-    let dx = 0, dy = 0;
-    let hasMoveInput = false;
-    if (window.Input && typeof Input.getMovementVector === 'function') {
-      const vec = Input.getMovementVector();
-      dx = vec.x;
-      dy = vec.y;
-      hasMoveInput = Math.hypot(dx, dy) >= 0.1;
-    }
-    if (!hasMoveInput) {
-      if (p.direction === 'up') dy = -1;
-      else if (p.direction === 'down') dy = 1;
-      else if (p.direction === 'left') dx = -1;
-      else if (p.direction === 'right') dx = 1;
-      else dy = 1;
-    } else {
-      const mag = Math.hypot(dx, dy) || 1;
-      dx /= mag;
-      dy /= mag;
-    }
-
-    const isChainActive = this.dashChainCount > 0 && now <= this.dashChainWindowUntil;
-    const assist = this.findDashAssistTarget(dx, dy, hasMoveInput, isChainActive);
-    if (assist) {
-      dx = assist.dx;
-      dy = assist.dy;
-      if (Math.abs(dx) >= Math.abs(dy)) p.direction = dx >= 0 ? 'right' : 'left';
-      else p.direction = dy >= 0 ? 'down' : 'up';
-    }
-
-    // Check Perfect Phase (dashing right near an incoming enemy projectile, wind-up cone, or imminent telegraph)
-    const activeDim = window.State ? State.currentDimension : 'underground';
-    const isCombatDim = activeDim === 'wasteland' || activeDim === 'horizon';
-    let perfectPhase = false;
-    const pCxNow = p.x + p.width / 2;
-    const pCyNow = p.y + p.height / 2;
-    for (let ep of this.enemyProjectiles) {
-      if (Math.hypot(pCxNow - ep.x, pCyNow - ep.y) < 62) {
-        perfectPhase = true;
-        break;
-      }
-    }
-    if (!perfectPhase && window.Entities && Entities.hostileNpcs) {
-      for (let n of Entities.hostileNpcs) {
-        if (!n.alive || (n.dim || 'wasteland') !== activeDim || !(n.windupTimer > 0)) continue;
-        if (n.windupType === 'melee' || n.windupType === 'boss_nova' || n.windupType === 'boss_fan') {
-          if (Math.hypot((n.x + n.width / 2) - pCxNow, (n.y + n.height / 2) - pCyNow) <= (n.windupRadius || 50) + 22) {
-            perfectPhase = true;
-            break;
-          }
-        }
-      }
-    }
-    if (!perfectPhase && this.telegraphs && this.telegraphs.length > 0) {
-      for (let tg of this.telegraphs) {
-        if (tg.dim !== activeDim || !(tg.timer > 0) || (tg.timer / (tg.maxTimer || 40)) > 0.55) continue;
-        if (tg.type === 'molten_slam' || tg.type === 'orbital_strike') {
-          if (Math.hypot(pCxNow - tg.x, pCyNow - tg.y) <= (tg.radius || 75) + 14) {
-            perfectPhase = true;
-            break;
-          }
-        } else if (tg.type === 'rail_beam') {
-          const endX = tg.x + Math.cos(tg.angle) * tg.length;
-          const endY = tg.y + Math.sin(tg.angle) * tg.length;
-          const l2 = tg.length * tg.length || 1;
-          let t = ((pCxNow - tg.x) * (endX - tg.x) + (pCyNow - tg.y) * (endY - tg.y)) / l2;
-          t = Math.max(0, Math.min(1, t));
-          const projX = tg.x + t * (endX - tg.x);
-          const projY = tg.y + t * (endY - tg.y);
-          if (Math.hypot(pCxNow - projX, pCyNow - projY) <= (tg.width || 38) + 14) {
-            perfectPhase = true;
-            break;
-          }
-        }
-      }
-    }
-
-    p.iFrames = Math.max(p.iFrames, 22);
-
-    const activeObs = (window.Dimensions && typeof Dimensions.getActiveObstacles === 'function')
-      ? Dimensions.getActiveObstacles()
-      : [];
-    const doors = (window.State && State.currentDimension === 'wasteland' && window.Dimensions && Dimensions.destructibleDoors)
-      ? Dimensions.destructibleDoors.filter(d => !d.shattered)
-      : [];
-    const cfg = (window.State && State.DIMENSIONS) ? State.DIMENSIONS[State.currentDimension] : null;
-
-    const steps = 8;
-    const totalDist = assist
-      ? Math.min(hasPhaseBlade ? 195 : 178, Math.max(104, assist.dist + 34))
-      : (hasPhaseBlade ? 156 : 138);
-    const stepX = (dx * totalDist) / steps;
-    const stepY = (dy * totalDist) / steps;
-
-    const dashDmg = Math.round(
-      48 * this.getPlayerLevelDamageMult() * (isHypercharged ? 1.4 : 1.0) * (hasPhaseBlade ? 1.8 : 1.0)
-    );
-    const dashHitRadius = assist ? (hasPhaseBlade ? 62 : 50) : (hasPhaseBlade ? 58 : 44);
-    const dashTrailCol = (hasPhaseBlade || isChainActive) ? '#c084fc' : palette.primary;
-    const dashedIds = new Set();
-    let dashHits = 0;
-    let lastHitId = null;
-
-    for (let s = 1; s <= steps; s++) {
-      this.dashGhosts.push({
-        x: p.x,
-        y: p.y,
-        dir: p.direction,
-        coat: dashTrailCol,
-        visor: '#ffffff',
-        pants: palette.secondary,
-        life: 10 + s,
-        maxLife: 18
-      });
-
-      const candX = p.x + stepX;
-      const candY = p.y + stepY;
-      const boxX = { x: candX, y: p.y, width: p.width, height: p.height };
-      const boxY = { x: p.x, y: candY, width: p.width, height: p.height };
-
-      let blockedX = false, blockedY = false;
-      for (let o of activeObs) {
-        if (this.checkCollision(boxX, o)) blockedX = true;
-        if (this.checkCollision(boxY, o)) blockedY = true;
-      }
-      for (let d of doors) {
-        if (this.checkCollision(boxX, d)) blockedX = true;
-        if (this.checkCollision(boxY, d)) blockedY = true;
-      }
-
-      if (!blockedX) p.x = candX;
-      if (!blockedY) p.y = candY;
-
-      if (cfg) {
-        p.x = Math.max(10, Math.min(cfg.width - p.width - 10, p.x));
-        p.y = Math.max(10, Math.min(cfg.height - p.height - 10, p.y));
-      }
-
-      // Dash-Through Zip Strike along the movement path
-      const pxMid = p.x + (p.width || 26) / 2;
-      const pyMid = p.y + (p.height || 38) / 2;
-
-      if (isCombatDim && Entities.hostileNpcs) {
-        for (let npc of Entities.hostileNpcs) {
-          if (!npc.alive || (npc.dim || 'wasteland') !== activeDim || dashedIds.has(npc.id)) continue;
-          const dist = Math.hypot((npc.x + npc.width / 2) - pxMid, (npc.y + npc.height / 2) - pyMid);
-          if (dist <= dashHitRadius) {
-            dashedIds.add(npc.id);
-            lastHitId = npc.id;
-            dashHits++;
-            npc.hitFlash = 5;
-            const knockAngle = Math.atan2(dy, dx);
-            this.spawnHitSparks(npc.x + npc.width / 2, npc.y + npc.height / 2, dashTrailCol, hasPhaseBlade ? 16 : 10, knockAngle);
-            Entities.damageNpc(npc, dashDmg, knockAngle, hasPhaseBlade ? 1.85 : 1.5);
-            this.spawnDamageNumber(npc.x + npc.width / 2, npc.y - 12, `⚡${dashDmg}`, dashTrailCol, hasPhaseBlade);
-          }
-        }
-      } else if (activeDim === 'underground' && Entities.trainingDummies) {
-        for (let dummy of Entities.trainingDummies) {
-          if (dashedIds.has(dummy.id)) continue;
-          const dist = Math.hypot((dummy.x + dummy.width / 2) - pxMid, (dummy.y + dummy.height / 2) - pyMid);
-          if (dist <= dashHitRadius) {
-            dashedIds.add(dummy.id);
-            lastHitId = dummy.id;
-            dashHits++;
-            dummy.hitFlash = 5;
-            dummy.hitSquash = 0.85;
-            this.spawnHitSparks(dummy.x + dummy.width / 2, dummy.y + dummy.height / 2, dashTrailCol, 12, Math.atan2(dy, dx));
-            this.spawnDebris(dummy.x + dummy.width / 2, dummy.y + dummy.height / 2, dashTrailCol, 5, Math.atan2(dy, dx));
-            this.spawnDamageNumber(dummy.x + dummy.width / 2, dummy.y - 12, `⚡${dashDmg}`, dashTrailCol, hasPhaseBlade);
-          }
-        }
-      }
-    }
-
-    if (lastHitId !== null) {
-      this.lastDashTargetId = lastHitId;
-    } else if (assist) {
-      this.lastDashTargetId = assist.id;
-    }
-
-    if (dashHits > 0) {
-      if (window.AudioEngine && typeof AudioEngine.playSfx === 'function') AudioEngine.playSfx(hasPhaseBlade ? 'beat_crit' : 'slash');
-      this.triggerHitStop(3);
-      if (window.camera && typeof window.camera.triggerPunch === 'function') {
-        window.camera.triggerPunch(dx, dy, 6, 0.03);
-      }
-      this.addStylePoints(14 * dashHits, dashHits);
-      this.addUltCharge(4.6 * Math.min(3, dashHits), 'dash', dashHits);
-      this.meleeSlashes.push({
-        x: p.x + p.width / 2, y: p.y + p.height / 2,
-        originX: p.x + p.width / 2 - dx * 55, originY: p.y + p.height / 2 - dy * 55,
-        dir: p.direction, type: 'stab_thrust', color: dashTrailCol, secondaryColor: '#ffffff',
-        radius: 64, life: 11, maxLife: 11, damage: dashDmg, isBeatSync: true
-      });
-      if (hasPhaseBlade || hasVampireLimiter) {
-        const healAmt = (hasPhaseBlade ? 4 * dashHits : 0) + (hasVampireLimiter ? Math.max(1, Math.round(dashDmg * 0.06 * dashHits)) : 0);
-        if (healAmt > 0 && p.hp < p.maxHp) {
-          p.hp = Math.min(p.maxHp, p.hp + healAmt);
-          if (typeof Entities.updatePlayerHealthUI === 'function') Entities.updatePlayerHealthUI();
-          this.spawnDamageNumber(p.x + p.width / 2, p.y - 26, `+${healAmt} HP`, '#4ade80', false);
-        }
-      }
-    }
-
-    // Multi-Target Zip-Chain Refund (up to 3 chained dashes on hit or Perfect Phase)
-    if (dashHits > 0 || perfectPhase) {
-      if (this.dashChainCount < 3) {
-        this.dashChainCount++;
-        this.dashChainWindowUntil = now + 1350;
-        this.dashCooldown = now + 190;
-        if (this.dashChainCount >= 2) {
-          this.spawnDamageNumber(p.x + p.width / 2, p.y - 34, `⚡ ZIP CHAIN x${this.dashChainCount}!`, '#c084fc', true);
-        }
-      } else {
-        this.dashChainCount = 0;
-        this.dashChainWindowUntil = 0;
-        this.lastDashTargetId = null;
-      }
-    } else {
-      this.dashChainCount = 0;
-      this.dashChainWindowUntil = 0;
-      this.lastDashTargetId = null;
-    }
-
-    this.spawnHitSparks(p.x + p.width / 2, p.y + p.height / 2, palette.primary, 10, Math.atan2(-dy, -dx));
-
-    if (perfectPhase) {
-      p.hp = Math.min(p.maxHp, p.hp + 8);
-      if (typeof Entities.updatePlayerHealthUI === 'function') Entities.updatePlayerHealthUI();
-      this.addStylePoints(18, 1);
-      this.addUltCharge(6.5, 'dash', 1);
-      this.triggerHitStop(4);
-      this.triggerSlowMo(12);
-      if (window.camera && typeof window.camera.triggerPunch === 'function') {
-        window.camera.triggerPunch(0, 0, 5, 0.04);
-      }
-      if (window.AudioEngine && typeof AudioEngine.playSfx === 'function') AudioEngine.playSfx('beat_crit');
-      this.spawnDamageNumber(p.x + p.width / 2, p.y - 18, "⚡ PERFECT PHASE +8 HP", '#00f0ff', true);
-    }
-  },
-
-  // =========================================================================
-  // ULTIMATE MOVE: ASTRAL ECLIPSE (COMIC CUTSCENE + PURPLE METEOR SHOWER)
-  // =========================================================================
-  triggerUltimate() {
-    if (!window.Entities || !Entities.player) return false;
-    if (this.ultCutsceneTimer > 0 || this.ultStormTimer > 0 || (this.ultMeteors && this.ultMeteors.length > 0)) {
-      return false;
-    }
-    if (this.ultCharge < this.ULT_MAX) {
-      if (window.State && typeof State.showToast === 'function') {
-        State.showToast(`☄️ ULT CHARGING: ${Math.floor(this.ultCharge)}%`);
-      }
-      return false;
-    }
-
-    const p = Entities.player;
-    this.ultCharge = 0;
-    this.ultReadyNotified = false;
-    this.syncUltDomButton();
-    this.cancelHeldInputs();
-
-    const skinId = (window.State && State.userProfile && State.userProfile.activeSkin) ? State.userProfile.activeSkin : 'enforcer';
-    const skin = (window.State && State.SKINS_DATA)
-      ? (State.SKINS_DATA.find(s => s.id === skinId) || State.SKINS_DATA[0])
-      : null;
-    this.ultSkinSnapshot = skin
-      ? {
-          id: skin.id || 'enforcer',
-          name: skin.name || 'OPERATIVE',
-          rarity: skin.rarity || 'common',
-          coat: skin.coat || '#090b10',
-          trim: skin.trim || '#a855f7',
-          visor: skin.visor || '#c084fc',
-          pants: skin.pants || '#06080c'
-        }
-      : {
-          id: 'enforcer',
-          name: 'OPERATIVE',
-          rarity: 'common',
-          coat: '#090b10',
-          trim: '#a855f7',
-          visor: '#c084fc',
-          pants: '#06080c'
-        };
-
-    p.iFrames = Math.max(p.iFrames || 0, 95);
-    this.ultCutsceneTimer = this.ultCutsceneMax;
-    this.ultStormTimer = 0;
-    this.ultMeteors = [];
-    this.ultMeteorQueue = [];
-    this.ultHitCounts = {};
-    this.ultNextSpawnDelay = 0;
-
-    // Queue 14 meteors prioritizing visible boss/mid enemies + arena scatter
-    const activeDim = window.State ? State.currentDimension : 'underground';
-    const px = p.x + (p.width || 26) / 2;
-    const py = p.y + (p.height || 38) / 2;
-    const priorityTargets = [];
-
-    if ((activeDim === 'wasteland' || activeDim === 'horizon') && Entities.hostileNpcs) {
-      const alive = [];
-      for (let i = 0; i < Entities.hostileNpcs.length; i++) {
-        const n = Entities.hostileNpcs[i];
-        if (!n.alive || (n.dim || 'wasteland') !== activeDim) continue;
-        const dist = Math.hypot((n.x + n.width / 2) - px, (n.y + n.height / 2) - py);
-        if (dist <= 560) {
-          alive.push({
-            id: n.id,
-            x: n.x + n.width / 2,
-            y: n.y + n.height / 2,
-            prio: n.tier === 'boss' ? 3 : (n.tier === 'mid' ? 2 : 1),
-            dist
-          });
-        }
-      }
-      alive.sort((a, b) => (b.prio - a.prio) || (a.dist - b.dist));
-      for (let i = 0; i < alive.length; i++) priorityTargets.push(alive[i]);
-    } else if (activeDim === 'underground' && Entities.trainingDummies) {
-      for (let i = 0; i < Entities.trainingDummies.length; i++) {
-        const d = Entities.trainingDummies[i];
-        if (Math.hypot((d.x + d.width / 2) - px, (d.y + d.height / 2) - py) <= 560) {
-          priorityTargets.push({ id: d.id, x: d.x + d.width / 2, y: d.y + d.height / 2, isDummy: true });
-        }
-      }
-    }
-
-    const totalMeteors = 14;
-    for (let i = 0; i < totalMeteors; i++) {
-      if (priorityTargets.length > 0 && i < 10) {
-        const t = priorityTargets[i % priorityTargets.length];
-        this.ultMeteorQueue.push({
-          targetId: t.id,
-          isDummy: !!t.isDummy,
-          x: t.x + (Math.random() - 0.5) * 36,
-          y: t.y + (Math.random() - 0.5) * 36
-        });
-      } else {
-        const ang = (i / totalMeteors) * Math.PI * 2 + Math.random() * 0.6;
-        const rad = 70 + Math.random() * 210;
-        this.ultMeteorQueue.push({
-          targetId: null,
-          isDummy: false,
-          x: px + Math.cos(ang) * rad,
-          y: py + Math.sin(ang) * rad * 0.72
-        });
-      }
-    }
-
-    if (window.AudioEngine && typeof AudioEngine.playUltSfx === 'function') {
-      AudioEngine.playUltSfx('activate');
-    }
-    this.addStylePoints(35, 1);
-    return true;
-  },
-
-  updateUltCutscene() {
-    if (this.ultCutsceneTimer <= 0) return;
-    this.ultCutsceneTimer--;
-    if (this.ultCutsceneTimer <= 0) {
-      this.ultStormTimer = 105;
-      this.ultNextSpawnDelay = 1;
-      if (window.State && typeof State.triggerScreenShake === 'function') {
-        State.triggerScreenShake(14, 24);
-      }
-      if (window.camera && typeof window.camera.triggerPunch === 'function') {
-        window.camera.triggerPunch(0, -1, 9, 0.055);
-      }
-    }
-  },
 
   // =========================================================================
   // PLASMA BLASTER [J] (COMET BOLTS & ORBITING HOMING SUN)
@@ -1233,7 +622,7 @@ const Combat = {
     this.deflectEnemyProjectiles(slashX, slashY, aoeRadius);
 
     let hitAny = false;
-    if (window.State && (State.currentDimension === 'wasteland' || State.currentDimension === 'horizon') && Entities.hostileNpcs) {
+    if (window.State && window.Dimensions && typeof Dimensions.isCombatDimension === 'function' && Dimensions.isCombatDimension(State.currentDimension) && Entities.hostileNpcs) {
       Entities.hostileNpcs.forEach(n => {
         if (n.alive && (n.dim || 'wasteland') === State.currentDimension) {
           const dist = Math.hypot((n.x + n.width / 2) - slashX, (n.y + n.height / 2) - slashY);
@@ -1260,7 +649,7 @@ const Combat = {
       this.addUltCharge(8.0, 'melee', 2);
     }
 
-    if (window.State && State.currentDimension === 'underground' && Entities.trainingDummies) {
+    if (window.State && Entities.trainingDummies && Entities.trainingDummies.some(d => (d.dim || 'underground') === State.currentDimension)) {
       Entities.trainingDummies.forEach(d => {
         if (Math.hypot((d.x + d.width / 2) - slashX, (d.y + d.height / 2) - slashY) <= aoeRadius) {
           d.hitFlash = 5;
@@ -1285,7 +674,7 @@ const Combat = {
     let avgDx = 0, avgDy = 0;
 
     let realEnemyHits = 0;
-    if (window.State && (State.currentDimension === 'wasteland' || State.currentDimension === 'horizon') && Entities.hostileNpcs) {
+    if (window.State && window.Dimensions && typeof Dimensions.isCombatDimension === 'function' && Dimensions.isCombatDimension(State.currentDimension) && Entities.hostileNpcs) {
       Entities.hostileNpcs.forEach(npc => {
         if (npc.alive && (npc.dim || 'wasteland') === State.currentDimension) {
           const dist = Math.hypot((npc.x + npc.width / 2) - hitX, (npc.y + npc.height / 2) - hitY);
@@ -1317,7 +706,7 @@ const Combat = {
       }
     }
 
-    if (window.State && State.currentDimension === 'underground' && Entities.trainingDummies) {
+    if (window.State && Entities.trainingDummies && Entities.trainingDummies.some(d => (d.dim || 'underground') === State.currentDimension)) {
       Entities.trainingDummies.forEach(dummy => {
         if (Math.hypot((dummy.x + dummy.width / 2) - hitX, (dummy.y + dummy.height / 2) - hitY) <= hitRadius) {
           hitCount++;
@@ -1345,8 +734,10 @@ const Combat = {
   },
 
   checkDestructibleDoors(hitX, hitY, hitRadius, damage, isCharged) {
-    if (!window.State || State.currentDimension !== 'wasteland' || !window.Dimensions || !Dimensions.destructibleDoors) return;
-    Dimensions.destructibleDoors.forEach(d => {
+    if (!window.State || !window.Dimensions || typeof Dimensions.getActiveDestructibleDoors !== 'function') return;
+    const _doors = Dimensions.getActiveDestructibleDoors(State.currentDimension);
+    if (!_doors.length) return;
+    _doors.forEach(d => {
       if (!d.shattered) {
         if (Math.hypot((d.x + d.width / 2) - hitX, (d.y + d.height / 2) - hitY) <= hitRadius + 30) {
           if (isCharged) {
@@ -1373,8 +764,10 @@ const Combat = {
     });
   },
 
+
+
   // =========================================================================
-  // TELEGRAPHED WORLD BOSS SIGNATURE ATTACKS
+  // DATA-DRIVEN TELEGRAPHED WORLD BOSS SIGNATURE ATTACKS
   // =========================================================================
   spawnBossTelegraph(boss, targetX, targetY, damage) {
     if (!boss || !window.State) return;
@@ -1383,65 +776,66 @@ const Combat = {
       AudioEngine.playSfx('boss_warn');
     }
 
-    if (boss.id === 'boss_furnace_warden') {
-      // Vulcan-808: Molten 808 Sub-Slam around boss
+    const tpl = (window.Entities && Entities.BOSS_TEMPLATES) ? Entities.BOSS_TEMPLATES[boss.id] : null;
+    const pattern = tpl ? tpl.specialPattern : null;
+    const cx = boss.x + boss.width / 2;
+    const cy = boss.y + boss.height / 2;
+
+    if (pattern === 'molten_slam') {
       this.telegraphs.push({
         dim, type: 'molten_slam',
-        x: boss.x + boss.width / 2, y: boss.y + boss.height / 2,
-        radius: 175, color: '#f97316',
-        timer: 42, maxTimer: 42, damage: Math.round(damage * 1.25)
+        x: cx, y: cy,
+        radius: tpl.specialRadius || 175,
+        color: tpl.specialColor || '#f97316',
+        timer: 42, maxTimer: 42,
+        damage: Math.round(damage * (tpl.specialDmgMult || 1.25))
       });
-    } else if (boss.id === 'boss_drain_leviathan' || boss.id === 'boss_seraphim_echo') {
-      // Sub-Zero & Seraphim Echo: High-Velocity Railgun Beam
-      const angle = Math.atan2(targetY - (boss.y + boss.height / 2), targetX - (boss.x + boss.width / 2));
+    } else if (pattern === 'rail_beam') {
+      const angle = Math.atan2(targetY - cy, targetX - cx);
       this.telegraphs.push({
         dim, type: 'rail_beam',
-        x: boss.x + boss.width / 2, y: boss.y + boss.height / 2,
-        angle, length: 540, width: 38, color: boss.id === 'boss_seraphim_echo' ? '#f472b6' : '#00f0ff',
-        timer: 38, maxTimer: 38, damage: Math.round(damage * 1.2)
+        x: cx, y: cy,
+        angle,
+        length: tpl.specialLength || 540,
+        width: tpl.specialWidth || 38,
+        color: tpl.specialColor || '#00f0ff',
+        timer: 38, maxTimer: 38,
+        damage: Math.round(damage * (tpl.specialDmgMult || 1.2))
       });
-    } else if (boss.id === 'boss_signal_archon' || boss.id === 'boss_aether_oracle' || boss.id === 'boss_creator') {
-      // Orbital Signal / Celestial Halo Strikes (CREATOR stacks extra reticles per phase!)
-      const ph = boss.id === 'boss_creator' ? (boss.phase || 1) : 1;
-      const strikeCount = boss.id === 'boss_creator' ? (2 + ph) : 3;
-      const strikeCol = boss.id === 'boss_creator'
+    } else if (pattern === 'orbital_strike' || pattern === 'creator_multiphase') {
+      const isCreator = pattern === 'creator_multiphase';
+      const ph = isCreator ? (boss.phase || 1) : 1;
+      const strikeCount = isCreator ? (2 + ph) : (tpl.specialCount || 3);
+      const strikeCol = isCreator
         ? (ph === 3 ? '#facc15' : (ph === 2 ? '#00f0ff' : '#ec4899'))
-        : (boss.id === 'boss_aether_oracle' ? '#c084fc' : '#f43f5e');
+        : (tpl.specialColor || '#f43f5e');
       for (let k = 0; k < strikeCount; k++) {
         const ox = targetX + (k === 0 ? 0 : (Math.random() - 0.5) * 240);
         const oy = targetY + (k === 0 ? 0 : (Math.random() - 0.5) * 240);
         this.telegraphs.push({
           dim, type: 'orbital_strike',
           x: ox, y: oy,
-          radius: boss.id === 'boss_creator' ? 84 : 75,
+          radius: tpl.specialRadius || (isCreator ? 84 : 75),
           color: strikeCol,
-          timer: 44 + k * 7, maxTimer: 44 + k * 7, damage: Math.round(damage * 1.2)
+          timer: 44 + k * 7, maxTimer: 44 + k * 7,
+          damage: Math.round(damage * (tpl.specialDmgMult || 1.2))
         });
       }
-    } else if (boss.id === 'boss_chem_enforcer') {
-      // Chem-Enforcer: Dual Caustic Bio-Mortar Blast Zones
-      for (let k = 0; k < 2; k++) {
+    } else if (pattern === 'dual_mortar') {
+      const count = tpl.specialCount || 2;
+      for (let k = 0; k < count; k++) {
         this.telegraphs.push({
           dim, type: 'orbital_strike',
           x: targetX + (k * 90 - 45), y: targetY + (Math.random() * 60 - 30),
-          radius: 80, color: '#84cc16',
-          timer: 44, maxTimer: 44, damage
+          radius: tpl.specialRadius || 80,
+          color: tpl.specialColor || '#84cc16',
+          timer: 44, maxTimer: 44,
+          damage: Math.round(damage * (tpl.specialDmgMult || 1.0))
         });
       }
     }
   },
 
-  spawnDamageNumber(x, y, amountOrText, color = '#ffffff', isCrit = false, isBeatSync = false) {
-    const label = typeof amountOrText === 'string'
-      ? amountOrText
-      : (isBeatSync ? `🎵 BEAT ${amountOrText}!` : (isCrit ? `CRIT ${amountOrText}` : `-${amountOrText}`));
-    this.floatingNumbers.push({
-      x: x + (Math.random() * 16 - 8), y: y, text: label,
-      color: isBeatSync ? '#facc15' : color,
-      scale: isBeatSync ? 1.45 : (isCrit ? 1.3 : 1.0),
-      life: 38, maxLife: 38
-    });
-  },
 
   update() {
     // Decay Style Meter over time if out of combat
@@ -1452,7 +846,7 @@ const Combat = {
       if (this.stylePoints === 0) this.comboHits = 0;
     }
 
-    const isCombatDim = window.State && (State.currentDimension === 'wasteland' || State.currentDimension === 'horizon');
+    const isCombatDim = !!(window.State && window.Dimensions && typeof Dimensions.isCombatDimension === 'function' && Dimensions.isCombatDimension(State.currentDimension));
 
     // Update Player Projectiles
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
@@ -1513,8 +907,9 @@ const Combat = {
       const pBox = { x: p.x - p.radius, y: p.y - p.radius, width: p.radius * 2, height: p.radius * 2 };
 
       if (isCombatDim && window.Dimensions) {
-        if (State.currentDimension === 'wasteland' && Dimensions.destructibleDoors) {
-          Dimensions.destructibleDoors.forEach(d => {
+        const _pDoors = (typeof Dimensions.getActiveDestructibleDoors === 'function') ? Dimensions.getActiveDestructibleDoors(State.currentDimension) : [];
+        if (_pDoors.length > 0) {
+          _pDoors.forEach(d => {
             if (!d.shattered && this.checkCollision(pBox, d)) {
               hit = true;
               this.spawnHitSparks(p.x, p.y, p.color || '#00f0ff', 10);
@@ -1542,7 +937,7 @@ const Combat = {
         }
       }
 
-      if (!hit && window.State && State.currentDimension === 'underground' && window.Entities && Entities.trainingDummies) {
+      if (!hit && window.State && window.Entities && Entities.trainingDummies && Entities.trainingDummies.some(d => (d.dim || 'underground') === State.currentDimension)) {
         for (let dummy of Entities.trainingDummies) {
           if (this.checkCollision(pBox, dummy)) {
             dummy.hitFlash = 4;
@@ -1604,8 +999,8 @@ const Combat = {
     const activeEnemyObs = (window.Dimensions && typeof Dimensions.getActiveObstacles === 'function')
       ? Dimensions.getActiveObstacles()
       : [];
-    const activeEnemyDoors = (window.State && State.currentDimension === 'wasteland' && window.Dimensions && Dimensions.destructibleDoors)
-      ? Dimensions.destructibleDoors.filter(d => !d.shattered)
+    const activeEnemyDoors = (window.Dimensions && typeof Dimensions.getActiveDestructibleDoors === 'function')
+      ? Dimensions.getActiveDestructibleDoors(window.State ? State.currentDimension : 'underground', true)
       : [];
 
     for (let i = this.enemyProjectiles.length - 1; i >= 0; i--) {
@@ -1764,126 +1159,9 @@ const Combat = {
       if (this.groundDecals[i].life <= 0) this.groundDecals.splice(i, 1);
     }
 
-    // Astral Eclipse Meteor Storm Spawning & Impacts
-    if (this.ultStormTimer > 0) {
-      this.ultStormTimer--;
-      if (this.ultNextSpawnDelay > 0) {
-        this.ultNextSpawnDelay--;
-      } else if (this.ultMeteorQueue.length > 0 && this.ultMeteors.length < 6) {
-        const spec = this.ultMeteorQueue.shift();
-        let tx = spec.x;
-        let ty = spec.y;
-        const activeDim = window.State ? State.currentDimension : 'underground';
-        if (spec.targetId !== null && window.Entities) {
-          if (spec.isDummy && Entities.trainingDummies) {
-            const d = Entities.trainingDummies.find(dm => dm.id === spec.targetId);
-            if (d) { tx = d.x + d.width / 2 + (Math.random() - 0.5) * 36; ty = d.y + d.height / 2 + (Math.random() - 0.5) * 36; }
-          } else if (Entities.hostileNpcs) {
-            const n = Entities.hostileNpcs.find(npc => npc.id === spec.targetId && npc.alive && (npc.dim || 'wasteland') === activeDim);
-            if (n) { tx = n.x + n.width / 2 + (Math.random() - 0.5) * 36; ty = n.y + n.height / 2 + (Math.random() - 0.5) * 36; }
-          }
-        }
-        this.ultMeteors.push({
-          x: tx + 210,
-          y: ty - 420,
-          tx, ty,
-          vx: -10.5,
-          vy: 21.0,
-          life: 20,
-          maxLife: 20,
-          radius: 18 + Math.random() * 6
-        });
-        this.ultNextSpawnDelay = 5;
-      }
+    if (typeof this.updateUltimateStorm === 'function') {
+      this.updateUltimateStorm(isCombatDim);
     }
-
-    if (this.ultMeteors && this.ultMeteors.length > 0) {
-      const lvlMult = this.getPlayerLevelDamageMult();
-      const isHyper = !!(window.State && State.userProfile && State.userProfile.hyperchargeTimer > 0);
-      const baseDmg = 165 * lvlMult * (isHyper ? 1.35 : 1.0);
-      const impactDim = window.State ? State.currentDimension : 'underground';
-
-      for (let i = this.ultMeteors.length - 1; i >= 0; i--) {
-        const m = this.ultMeteors[i];
-        m.x += m.vx;
-        m.y += m.vy;
-        m.life--;
-
-        if (m.life <= 0) {
-          if (window.AudioEngine && typeof AudioEngine.playUltSfx === 'function') {
-            AudioEngine.playUltSfx('meteor_hit');
-          }
-          if (window.camera && typeof window.camera.triggerPunch === 'function') {
-            window.camera.triggerPunch(-0.5, 1, 5.5, 0.025);
-          }
-          if (window.State && typeof State.triggerScreenShake === 'function') {
-            State.triggerScreenShake(9, 14);
-          }
-          this.spawnGroundDecal(m.tx, m.ty, 'crater', '#a855f7', 42);
-          this.spawnDebris(m.tx, m.ty, '#c084fc', 4);
-          this.spawnHitSparks(m.tx, m.ty, '#e879f9', 6);
-          this.explosions.push({
-            x: m.tx, y: m.ty, radius: 14, maxRadius: 135,
-            color: '#a855f7', secondaryColor: '#e879f9',
-            isSubWaveform: true, life: 22, maxLife: 22
-          });
-
-          if (isCombatDim && window.Entities && Entities.hostileNpcs) {
-            for (let j = 0; j < Entities.hostileNpcs.length; j++) {
-              const n = Entities.hostileNpcs[j];
-              if (!n.alive || (n.dim || 'wasteland') !== impactDim) continue;
-              const cx = n.x + n.width / 2;
-              const cy = n.y + n.height / 2;
-              if (Math.hypot(cx - m.tx, cy - m.ty) <= 135) {
-                const hitsSoFar = this.ultHitCounts[n.id] || 0;
-                const scale = (n.tier === 'boss') ? Math.pow(0.62, hitsSoFar) : 1.0;
-                this.ultHitCounts[n.id] = hitsSoFar + 1;
-                const dmg = Math.max(1, Math.round(baseDmg * scale));
-                if (typeof n.maxPoise !== 'number' || n.maxPoise <= 0) {
-                  n.maxPoise = n.tier === 'boss' ? 340 : (n.tier === 'mid' ? 125 : 55);
-                }
-                n.poise = (n.poise === undefined ? n.maxPoise : n.poise) - 35;
-                n.hitFlash = 5;
-                const blastAng = Math.atan2(cy - m.ty, cx - m.tx);
-                Entities.damageNpc(n, dmg, blastAng, 2.35);
-                this.spawnDamageNumber(cx, n.y - 14, `☄️${dmg}`, '#e879f9', true);
-              }
-            }
-          } else if (impactDim === 'underground' && window.Entities && Entities.trainingDummies) {
-            for (let j = 0; j < Entities.trainingDummies.length; j++) {
-              const d = Entities.trainingDummies[j];
-              const cx = d.x + d.width / 2;
-              const cy = d.y + d.height / 2;
-              if (Math.hypot(cx - m.tx, cy - m.ty) <= 135) {
-                const dmg = Math.round(baseDmg);
-                d.hitFlash = 5;
-                d.hitSquash = 1.0;
-                this.spawnDamageNumber(cx, d.y - 14, `☄️${dmg}`, '#e879f9', true);
-              }
-            }
-          }
-
-          this.checkDestructibleDoors(m.tx, m.ty, 135, Math.round(baseDmg), true);
-          this.ultMeteors.splice(i, 1);
-        }
-      }
-    }
-  },
-
-  renderDamageNumbers(ctx) {
-    if (!this.floatingNumbers || this.floatingNumbers.length === 0) return;
-    ctx.save();
-    ctx.textAlign = 'center';
-    for (let i = 0; i < this.floatingNumbers.length; i++) {
-      const fn = this.floatingNumbers[i];
-      ctx.globalAlpha = Math.max(0, fn.life / fn.maxLife);
-      ctx.font = `bold ${Math.floor(10 * fn.scale)}px "Share Tech Mono"`;
-      ctx.fillStyle = '#000000';
-      ctx.fillText(fn.text, fn.x + 1, fn.y + 1);
-      ctx.fillStyle = fn.color;
-      ctx.fillText(fn.text, fn.x, fn.y);
-    }
-    ctx.restore();
   }
 };
 
