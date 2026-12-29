@@ -152,25 +152,20 @@
   </main>
 
   <!-- DEDICATED MOBILE TOUCH CONTROLS (Ergonomic Full-Size Arcade Thumb Arc, Zero Viewport Clipping) -->
-  <div id="touchControls" class="sm:hidden pointer-events-none fixed inset-x-0 bottom-[max(18px,env(safe-area-inset-bottom,12px))] z-30 px-3.5 flex items-end justify-between select-none">
+  <div id="touchControls" class="sm:hidden pointer-events-none fixed inset-x-0 bottom-[max(18px,env(safe-area-inset-bottom,12px))] z-30 px-2.5 flex items-end justify-between select-none">
     
     <!-- Left Hand: Ergonomic Analog Touch Joystick (Full Tilt = Auto-Sprint) -->
-    <div id="joystickZone" class="pointer-events-auto relative w-28 h-28 rounded-full bg-slate-950/88 border-2 border-[#00f0ff]/40 flex items-center justify-center shadow-[0_0_20px_rgba(0,0,0,0.45)] mb-1">
+    <div id="joystickZone" class="pointer-events-auto relative w-28 h-28 rounded-full bg-slate-950/88 border-2 border-[#00f0ff]/40 flex items-center justify-center shadow-[0_0_20px_rgba(0,0,0,0.45)] mb-1 shrink-0">
       <div id="joystickKnob" class="w-12 h-12 rounded-full bg-gradient-to-br from-[#00f0ff] to-blue-600 border-2 border-white transform translate-x-0 translate-y-0 pointer-events-none shadow-md"></div>
     </div>
 
     <!-- Right Hand: Comfort-Spaced Dual Combat & Utility Arc -->
     <div class="pointer-events-auto flex flex-col items-end gap-2.5 touch-manipulation">
-      <!-- Upper Secondary Utility Row: ULT, DASH, VIAL, ACT -->
-      <div class="flex items-center gap-2 pr-1">
+      <!-- Upper Secondary Utility Row: ULT, VIAL, ACT -->
+      <div class="flex items-center gap-2.5 pr-1">
         <button id="btnUlt" class="w-12 h-12 rounded-full bg-fuchsia-950/90 border-2 border-purple-500/70 text-purple-200 active:scale-90 font-cyber font-bold text-[9px] flex flex-col items-center justify-center shadow-lg">
           <span>ULT</span>
           <span id="touchUltPct" class="text-[7px] font-mono text-purple-300">☄️0%</span>
-        </button>
-
-        <button id="btnDash" class="w-12 h-12 rounded-full bg-purple-950/90 border-2 border-purple-400 text-purple-200 active:scale-90 font-cyber font-bold text-[9px] flex flex-col items-center justify-center shadow-lg">
-          <span>DASH</span>
-          <span class="text-[7px] font-mono text-purple-300">⚡ZIP</span>
         </button>
 
         <button id="btnVial" class="w-12 h-12 rounded-full bg-amber-950/90 border-2 border-amber-400 text-amber-200 active:scale-90 font-cyber font-bold text-[9px] flex flex-col items-center justify-center shadow-lg">
@@ -184,8 +179,13 @@
         </button>
       </div>
 
-      <!-- Lower Large Primary Combat Pair: Elevated FIRE [J] & Prominent SLASH [K] -->
-      <div class="flex items-end gap-3.5 pr-0.5">
+      <!-- Lower Large Primary Combat Trio: DASH, FIRE [J] & Prominent SLASH [K] -->
+      <div class="flex items-end gap-2 pr-0.5">
+        <button id="btnDash" class="relative -translate-y-1 w-[66px] h-[66px] rounded-full bg-purple-950/92 border-[2.5px] border-purple-400 text-purple-200 active:scale-90 font-cyber font-bold text-xs flex flex-col items-center justify-center shadow-[0_0_16px_rgba(168,85,247,0.4)]">
+          <span>DASH</span>
+          <span class="text-[8px] font-mono text-purple-200">⚡ZIP</span>
+        </button>
+
         <button id="btnShoot" class="relative -translate-y-2 w-[66px] h-[66px] rounded-full bg-slate-950/90 border-[2.5px] border-[#00f0ff] text-[#00f0ff] active:scale-90 font-cyber font-bold text-xs flex flex-col items-center justify-center shadow-[0_0_16px_rgba(0,240,255,0.35)]">
           <span>FIRE</span>
           <span class="text-[8px] font-mono text-cyan-200">[HOLD]</span>
